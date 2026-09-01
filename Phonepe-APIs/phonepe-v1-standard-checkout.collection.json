@@ -1,0 +1,210 @@
+{
+  "info": {
+    "_postman_id": "6d8f1a32-764d-4c8b-a29b-ef4bd19a8c61",
+    "name": "PhonePe PG V1 Standard Checkout",
+    "description": "PhonePe Payment Gateway V1 Standard Checkout for web applications. This legacy flow uses Base64 request envelopes and the X-VERIFY checksum instead of V2 OAuth.\n\nRun order:\n1. Pay Page -> Initiate Pay Page Payment\n2. Redirect the customer to checkout_redirect_url from the response\n3. Status -> Check Transaction Status until the result is terminal\n4. Refund -> Initiate Refund for a completed payment\n\nRequired collection variables:\n- v1_merchant_id: PhonePe merchant ID\n- v1_salt_key: PhonePe salt key\n- v1_salt_index: PhonePe salt index\n\nEnvironment is selected from tsp_env (sandbox or production). Amounts are specified in paisa. Run these APIs only from a secure backend server; do not expose the salt key in browser code.\n\nDocs: https://developer.phonepe.com/v1/reference/pay-api-1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "v1_merchant_id", "value": "", "type": "string" },
+    { "key": "v1_salt_key", "value": "", "type": "string" },
+    { "key": "v1_salt_index", "value": "1", "type": "string" },
+    { "key": "v1_api_base_url", "value": "", "type": "string" },
+    { "key": "v1_merchant_transaction_id", "value": "", "type": "string" },
+    { "key": "v1_refund_transaction_id", "value": "", "type": "string" },
+    { "key": "v1_amount", "value": "10000", "type": "string" },
+    { "key": "v1_refund_amount", "value": "100", "type": "string" },
+    { "key": "v1_merchant_user_id", "value": "USER_001", "type": "string" },
+    { "key": "v1_mobile_number", "value": "9999999999", "type": "string" },
+    { "key": "v1_redirect_url", "value": "https://www.google.com", "type": "string" },
+    { "key": "v1_callback_url", "value": "https://webhook.site/replace-with-your-id", "type": "string" },
+    { "key": "checkout_redirect_url", "value": "", "type": "string" },
+    { "key": "v1_transaction_id", "value": "", "type": "string" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const environment = pm.environment.get('tsp_env') || 'sandbox';",
+          "const apiBaseUrl = environment === 'production'",
+          "  ? 'https://api.phonepe.com/apis/hermes'",
+          "  : 'https://api-preprod.phonepe.com/apis/pg-sandbox';",
+          "pm.collectionVariables.set('v1_api_base_url', apiBaseUrl);"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Pay Page",
+      "item": [
+        {
+          "name": "Initiate Pay Page Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-VERIFY", "value": "{{x_verify}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"request\": \"{{base64_payload}}\"\n}"
+            },
+            "url": {
+              "raw": "{{v1_api_base_url}}/pg/v1/pay",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["pg", "v1", "pay"]
+            },
+            "description": "Starts a hosted PhonePe Pay Page session. The pre-request script creates the base64 payload and the X-VERIFY header. Redirect the customer to data.instrumentResponse.redirectInfo.url returned in the response."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (key, fallback) => pm.variables.get(key) || fallback;",
+                  "const merchantId = value('v1_merchant_id', '');",
+                  "const saltKey = value('v1_salt_key', '');",
+                  "const saltIndex = value('v1_salt_index', '1');",
+                  "if (!merchantId || !saltKey) { throw new Error('Set v1_merchant_id and v1_salt_key in the collection variables.'); }",
+                  "const merchantTransactionId = 'PAY_' + Date.now();",
+                  "const payload = { merchantId, merchantTransactionId, merchantUserId: value('v1_merchant_user_id', 'USER_001'), amount: Number(value('v1_amount', '10000')), redirectUrl: value('v1_redirect_url', 'https://www.google.com'), redirectMode: 'REDIRECT', callbackUrl: value('v1_callback_url', 'https://webhook.site/replace-with-your-id'), mobileNumber: value('v1_mobile_number', '9999999999'), paymentInstrument: { type: 'PAY_PAGE' } };",
+                  "const endpoint = '/pg/v1/pay';",
+                  "const base64Payload = CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+                  "pm.collectionVariables.set('v1_merchant_transaction_id', merchantTransactionId);",
+                  "pm.variables.set('base64_payload', base64Payload);",
+                  "pm.variables.set('x_verify', CryptoJS.SHA256(base64Payload + endpoint + saltKey).toString() + '###' + saltIndex);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Payment initiation accepted', function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });",
+                  "const response = pm.response.json();",
+                  "const data = response.data || {};",
+                  "const redirectInfo = (data.instrumentResponse || {}).redirectInfo || {};",
+                  "pm.collectionVariables.set('checkout_redirect_url', redirectInfo.url || '');",
+                  "pm.collectionVariables.set('v1_transaction_id', data.transactionId || '');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Status",
+      "item": [
+        {
+          "name": "Check Transaction Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-VERIFY", "value": "{{x_verify}}" },
+              { "key": "X-MERCHANT-ID", "value": "{{v1_merchant_id}}" }
+            ],
+            "url": {
+              "raw": "{{v1_api_base_url}}/pg/v1/status/{{v1_merchant_id}}/{{v1_merchant_transaction_id}}",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["pg", "v1", "status", "{{v1_merchant_id}}", "{{v1_merchant_transaction_id}}"]
+            },
+            "description": "Returns the authoritative status for the original merchant transaction. For a pending transaction, follow PhonePe's documented reconciliation schedule until it reaches a terminal state."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (key, fallback) => pm.variables.get(key) || fallback;",
+                  "const merchantId = value('v1_merchant_id', '');",
+                  "const merchantTransactionId = value('v1_merchant_transaction_id', '');",
+                  "const saltKey = value('v1_salt_key', '');",
+                  "const saltIndex = value('v1_salt_index', '1');",
+                  "if (!merchantId || !merchantTransactionId || !saltKey) { throw new Error('Initiate a payment first and set the V1 collection credentials.'); }",
+                  "const endpoint = '/pg/v1/status/' + merchantId + '/' + merchantTransactionId;",
+                  "pm.variables.set('x_verify', CryptoJS.SHA256(endpoint + saltKey).toString() + '###' + saltIndex);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status fetched', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "const response = pm.response.json();",
+                  "pm.collectionVariables.set('v1_transaction_id', (response.data || {}).transactionId || pm.collectionVariables.get('v1_transaction_id'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Refund",
+      "item": [
+        {
+          "name": "Initiate Refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-VERIFY", "value": "{{x_verify}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"request\": \"{{base64_payload}}\"\n}"
+            },
+            "url": {
+              "raw": "{{v1_api_base_url}}/pg/v1/refund",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["pg", "v1", "refund"]
+            },
+            "description": "Initiates a refund for the completed payment identified by v1_merchant_transaction_id. The refund request itself will normally begin in PENDING; confirm its result via the callback or status API."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (key, fallback) => pm.variables.get(key) || fallback;",
+                  "const merchantId = value('v1_merchant_id', '');",
+                  "const originalTransactionId = value('v1_merchant_transaction_id', '');",
+                  "const saltKey = value('v1_salt_key', '');",
+                  "const saltIndex = value('v1_salt_index', '1');",
+                  "if (!merchantId || !originalTransactionId || !saltKey) { throw new Error('Complete a payment first and set the V1 collection credentials.'); }",
+                  "const merchantTransactionId = 'REF_' + Date.now();",
+                  "const payload = { merchantId, merchantUserId: value('v1_merchant_user_id', 'USER_001'), originalTransactionId, merchantTransactionId, amount: Number(value('v1_refund_amount', '100')), callbackUrl: value('v1_callback_url', 'https://webhook.site/replace-with-your-id') };",
+                  "const endpoint = '/pg/v1/refund';",
+                  "const base64Payload = CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+                  "pm.collectionVariables.set('v1_refund_transaction_id', merchantTransactionId);",
+                  "pm.variables.set('base64_payload', base64Payload);",
+                  "pm.variables.set('x_verify', CryptoJS.SHA256(base64Payload + endpoint + saltKey).toString() + '###' + saltIndex);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Refund request accepted', function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

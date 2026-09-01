@@ -1,4 +1,4 @@
-# Postman Setup for PhonePe TSP
+# Postman Setup for PhonePe
 
 This project is Postman-only.
 
@@ -20,8 +20,10 @@ Import files:
 - phonepe-native-otp.collection.json
 - phonepe-paylinks-autopay.collection.json
 - phonepe-aggregators.collection.json
-- phonepe-tsp-sandbox.environment.json
-- phonepe-tsp-production.environment.json
+- phonepe-v1-standard-checkout.collection.json
+- phonepe-v1-custom-checkout.collection.json
+- PhonePe - SANDBOX v2.postman_environment.json
+- PhonePe - PRODUCTION v2.postman_environment.json
 
 ## If You Cannot See Requests After Import
 
@@ -31,7 +33,7 @@ Import files:
 
 ## Required Environment Variables
 
-Set these in the imported environment:
+Use the `PhonePe - SANDBOX v2` or `PhonePe - PRODUCTION v2` environment. Set these values in the selected environment:
 
 - client_id
 - client_version
@@ -186,6 +188,34 @@ Order states: PENDING -> COMPLETED or FAILED. Refund states: PENDING -> COMPLETE
 Partner integrations: add an `X-MERCHANT-ID` header (end merchant's MerchantID) on every call.
 
 Webhooks via mock server: right-click the Webhooks (Mock Server) folder -> Mock Collection, then set mock_base_url to the generated mock URL. Set webhook_auth_sha256 to SHA256(username:password) to mirror the PhonePe callback Authorization header. Supported events: checkout.order.completed, checkout.order.failed, pg.refund.completed, pg.refund.failed.
+
+## PG V1 Standard Checkout Collection
+
+Collection: PhonePe PG V1 Standard Checkout. This legacy web-only checkout flow uses Base64 request envelopes and an `X-VERIFY` checksum rather than the V2 OAuth flow. Set the collection variables `v1_merchant_id`, `v1_salt_key`, and `v1_salt_index`; it automatically selects the V1 API host from `tsp_env` (`sandbox` or `production`).
+
+Run order:
+
+1. Pay Page -> Initiate Pay Page Payment (generates `v1_merchant_transaction_id` and captures `checkout_redirect_url`)
+2. Redirect the customer to `checkout_redirect_url`
+3. Status -> Check Transaction Status until the response is terminal
+4. Refund -> Initiate Refund (generates `v1_refund_transaction_id`)
+
+Amounts are in paisa. Never expose the V1 salt key in browser code; make the PhonePe calls from a secure backend service.
+
+## PG V1 Custom Checkout Collection
+
+Collection: PhonePe PG V1 Custom Checkout. This legacy API-only flow lets the merchant present its own payment-method UI and initiate UPI Intent, UPI Collect, UPI QR, NetBanking, Card, or saved Token payments through `/pg/v1/pay`. It reuses the selected environment's `v1_api_base_url`, `v1_merchant_id`, `v1_salt_key`, and `v1_salt_index`; scripts generate the transaction ID, Base64 request body, and `X-VERIFY` checksum for every request.
+
+Run order:
+
+1. Payment -> select a payment instrument and run its request
+2. For Intent, open `v1_intent_url`; for QR, render `v1_qr_data`; for NetBanking, use the redirect URL from the response
+3. Status -> Check Transaction Status until a terminal state is returned
+4. Refund -> Initiate Refund for a completed payment
+
+UPI and NetBanking fields have test defaults. The collection includes the supplied UAT RSA-4096 public key (`UATEncryptionKey_1.pem`) and uses a package-free Postman script to encrypt Card/Token inputs with RSA PKCS#1 v1.5 before the API payload is encoded and signed. For Card, enter `v1_card_number` and `v1_card_cvv` directly in the selected environment; for Token, enter `v1_token`, `v1_card_cvv`, and `v1_cryptogram`. `v1_encryption_key_id` defaults to `1` and must match the key supplied for your merchant. These flows remain PCI-DSS-only; never commit or share raw card, CVV, or token data.
+
+For UAT Card testing, `Pay - Card (PCI Only)` defaults to the Visa Credit fixture: card `4208585190116667`, expiry `06/2027`, CVV `508`. Set `v1_test_card_profile` to `DEBIT` to use the Visa Debit fixture: card `4242424242424242`, expiry `12/2027`, CVV `936`. The script encrypts the selected fixture before sending it. Explicit `v1_card_number`, `v1_card_cvv`, `v1_card_expiry_month`, and `v1_card_expiry_year` values in the selected environment override either fixture.
 
 ## PG V2 Custom Checkout Collection
 

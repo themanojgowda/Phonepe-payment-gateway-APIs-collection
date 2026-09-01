@@ -1,0 +1,79 @@
+'use strict';
+
+const express = require('express');
+const { recordCallback } = require('../db');
+
+const router = express.Router();
+
+// In-memory ring buffer of received webhooks + redirect landings (most recent first).
+const events = [];
+const MAX_EVENTS = 100;
+
+function record(type, req) {
+  events.unshift({
+    id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+    type,
+    receivedAt: new Date().toISOString(),
+    method: req.method,
+    path: req.originalUrl,
+    headers: {
+      'content-type': req.headers['content-type'],
+      authorization: req.headers['authorization'] ? '<present>' : undefined,
+    },
+    query: req.query,
+    body: req.body,
+  });
+  if (events.length > MAX_EVENTS) events.length = MAX_EVENTS;
+}
+
+// PhonePe posts webhook callbacks here. Point your PhonePe dashboard / webhook
+// config at <PUBLIC_BASE_URL>/webhook (needs a public tunnel like ngrok for real callbacks).
+router.post('/webhook', async (req, res) => {
+  record('webhook', req);
+  await recordCallback({
+    type: 'webhook',
+    method: req.method,
+    path: req.originalUrl,
+    query: req.query,
+    body: req.body,
+    headers: req.headers,
+  });
+  res.json({ ok: true });
+});
+
+// Redirect landing page shown to the customer after a hosted checkout / 3DS flow.
+router.all('/callback/redirect', async (req, res) => {
+  record('redirect', req);
+  await recordCallback({
+    type: 'redirect',
+    method: req.method,
+    path: req.originalUrl,
+    query: req.query,
+    body: req.body,
+    headers: req.headers,
+  });
+  const merchantOrderId = req.query.merchantOrderId || req.body?.merchantOrderId || '';
+  res.set('Content-Type', 'text/html').send(`<!doctype html>
+<html><head><meta charset="utf-8"><title>Payment redirect received</title>
+<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:60px auto;padding:0 20px;color:#1a1a2e}
+code{background:#f0f0f5;padding:2px 6px;border-radius:4px}
+.card{border:1px solid #e0e0ea;border-radius:12px;padding:24px}</style></head>
+<body><div class="card">
+<h2>✅ Redirect received</h2>
+<p>PhonePe redirected the customer back here. Go to the test app and click
+<strong>Check Order Status</strong> for <code>${merchantOrderId || 'your order'}</code> to see the final state.</p>
+<p>Query params:</p><pre>${JSON.stringify(req.query, null, 2)}</pre>
+</div></body></html>`);
+});
+
+// The UI polls this to display received webhooks/redirects.
+router.get('/api/events', (req, res) => {
+  res.json({ events });
+});
+
+router.delete('/api/events', (req, res) => {
+  events.length = 0;
+  res.json({ ok: true });
+});
+
+module.exports = router;

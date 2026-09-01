@@ -8,9 +8,9 @@ Use this at each restart to keep workspace files in sync with your latest Postma
 2. Save it over:
    - phonepe-tsp-webhooks.collection.json
 3. Export each environment and save over:
-   - phonepe-tsp-sandbox.environment.json
-   - phonepe-tsp-production.environment.json
-4. Ask Copilot: sync tsp from latest collection.
+   - PhonePe - SANDBOX v2.postman_environment.json
+   - PhonePe - PRODUCTION v2.postman_environment.json
+4. Ask Copilot to sync the exported collection and environments.
 
 ## Why this is needed
 
@@ -19,7 +19,7 @@ So changes made only inside the app must be exported once to files before local 
 
 ## What Copilot will do after export
 
-- Diff the new collection/environment files
+- Diff the exported collection/environment files
 - Regenerate files under tsp/
 - Keep naming and scripts aligned
 - Preserve your current repository structure
