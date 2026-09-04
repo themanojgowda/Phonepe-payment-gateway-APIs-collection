@@ -65,7 +65,13 @@ router.post('/v1/proxy', async (req, res) => {
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
     res.status(200).json({ ok: upstream.ok, status: upstream.status, durationMs: Date.now() - started, requestUrl: url, requestMethod: upperMethod, requestHeaders: { 'Content-Type': 'application/json', 'X-VERIFY': '<computed>', 'X-MERCHANT-ID': credentials.merchantId }, requestBody: requestBody ? '<base64 envelope>' : null, data });
   } catch (error) {
-    res.status(500).json({ ok: false, error: error.message, requestUrl: url, requestMethod: upperMethod });
+    const cause = error.cause;
+    res.status(500).json({
+      ok: false,
+      error: cause?.message ? `${error.message}: ${cause.message}` : error.message,
+      requestUrl: url,
+      requestMethod: upperMethod,
+    });
   }
 });
 

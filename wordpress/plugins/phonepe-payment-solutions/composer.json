@@ -1,0 +1,12 @@
+{
+    "name": "phonepe/woocomerce",
+    "type": "project",
+    "authors": [
+        {
+            "name": "phonepe"
+        }
+    ],
+    "require": {
+        "phonepe/phonepe-pg-php-sdk": "2.2.0"
+    }
+}

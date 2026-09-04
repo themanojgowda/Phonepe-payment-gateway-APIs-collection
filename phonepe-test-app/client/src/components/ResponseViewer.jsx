@@ -5,11 +5,12 @@ function extractLinks(data) {
   if (!data || typeof data !== 'object') return [];
   const links = [];
   const add = (label, url) => url && links.push({ label, url });
-  add('Open redirectUrl', data.redirectUrl);
-  add('Open intentUrl', data.intentUrl);
-  add('Open paylinkUrl', data.paylinkUrl);
-  if (data.paymentFlow?.redirectUrl) add('Open redirectUrl', data.paymentFlow.redirectUrl);
-  const instrumentResponse = data.instrumentResponse || {};
+  const payment = data.data && typeof data.data === 'object' ? data.data : data;
+  add('Open redirectUrl', payment.redirectUrl);
+  add('Open intentUrl', payment.intentUrl);
+  add('Open paylinkUrl', payment.paylinkUrl);
+  if (payment.paymentFlow?.redirectUrl) add('Open redirectUrl', payment.paymentFlow.redirectUrl);
+  const instrumentResponse = payment.instrumentResponse || {};
   add('Open redirectUrl', instrumentResponse.redirectInfo?.url);
   add('Open intentUrl', instrumentResponse.intentUrl);
   return links;
@@ -17,8 +18,9 @@ function extractLinks(data) {
 
 function getPayPageTokenUrl(data) {
   if (!data || typeof data !== 'object') return '';
-  return data.redirectUrl || data.intentUrl || data.paylinkUrl || data.paymentFlow?.redirectUrl ||
-    data.instrumentResponse?.redirectInfo?.url || data.instrumentResponse?.intentUrl || '';
+  const payment = data.data && typeof data.data === 'object' ? data.data : data;
+  return payment.redirectUrl || payment.intentUrl || payment.paylinkUrl || payment.paymentFlow?.redirectUrl ||
+    payment.instrumentResponse?.redirectInfo?.url || payment.instrumentResponse?.intentUrl || '';
 }
 
 // Build a copyable cURL command from the request details the server echoes back.

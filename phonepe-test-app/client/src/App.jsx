@@ -5,6 +5,7 @@ import FlowRunner from './components/FlowRunner.jsx';
 import Aggregators from './components/Aggregators.jsx';
 import EventsPanel from './components/EventsPanel.jsx';
 import LogsBrowser from './components/LogsBrowser.jsx';
+import WooCommerceGateway from './components/WooCommerceGateway.jsx';
 
 export default function App() {
   const [meta, setMeta] = useState(null);
@@ -70,6 +71,16 @@ export default function App() {
           </div>
         </div>
         <nav>
+          <button
+            className={`nav-item woocommerce-nav ${activeId === 'woocommerce' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveId('woocommerce');
+              setMenuOpen(false);
+            }}
+            title="Test PhonePe with WooCommerce"
+          >
+            🛍️ WooCommerce Store
+          </button>
           {flows.map((f) => (
             <button
               key={f.id}
@@ -132,15 +143,19 @@ export default function App() {
         )}
 
         <section className="content">
-          <div className="flow-pane">
-            <h1>{activeFlow.name}</h1>
-            {activeFlow.blurb && <p className="blurb">{activeFlow.blurb}</p>}
-            {activeFlow.special === 'aggregators' ? (
-              <Aggregators env={env} />
-            ) : (
-              <FlowRunner flow={activeFlow} env={env} meta={meta} />
-            )}
-          </div>
+          {activeId === 'woocommerce' ? (
+            <WooCommerceGateway />
+          ) : (
+            <div className="flow-pane">
+              <h1>{activeFlow.name}</h1>
+              {activeFlow.blurb && <p className="blurb">{activeFlow.blurb}</p>}
+              {activeFlow.special === 'aggregators' ? (
+                <Aggregators env={env} />
+              ) : (
+                <FlowRunner flow={activeFlow} env={env} meta={meta} />
+              )}
+            </div>
+          )}
           <EventsPanel />
         </section>
 
