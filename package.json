@@ -1,0 +1,14 @@
+{
+  "name": "phonepe-test-app-vercel",
+  "version": "1.0.0",
+  "description": "PhonePe test app deployed on Vercel",
+  "private": true,
+  "scripts": {
+    "build": "cd client && npm install && npm run build",
+    "dev": "npm install && (cd server && npm run dev & cd client && npm run dev)"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5"
+  }
+}
