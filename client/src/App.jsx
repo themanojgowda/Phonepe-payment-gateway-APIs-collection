@@ -6,6 +6,8 @@ import Aggregators from './components/Aggregators.jsx';
 import EventsPanel from './components/EventsPanel.jsx';
 import LogsBrowser from './components/LogsBrowser.jsx';
 import WooCommerceGateway from './components/WooCommerceGateway.jsx';
+import GoogleAuth from './components/GoogleAuth.jsx';
+import CredentialsManager from './components/CredentialsManager.jsx';
 
 export default function App() {
   const [meta, setMeta] = useState(null);
@@ -15,6 +17,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [user, setUser] = useState(null);
+  const [showCredentials, setShowCredentials] = useState(false);
 
   useEffect(() => {
     api.meta().then((m) => {
@@ -23,6 +27,16 @@ export default function App() {
         setEnv(m.defaultEnv || 'sandbox');
       }
     });
+
+    // Check if user is already logged in
+    const storedUser = localStorage.getItem('user');
+    if (storedUser) {
+      try {
+        setUser(JSON.parse(storedUser));
+      } catch (e) {
+        console.error('Failed to parse stored user:', e);
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -98,29 +112,48 @@ export default function App() {
 
       <main className="main">
         <header className="topbar">
-          <div className="env-toggle">
-            <span className="label">Environment</span>
-            <div className="segmented">
-              <button className={env === 'sandbox' ? 'on' : ''} onClick={() => setEnv('sandbox')}>
-                Sandbox
-              </button>
-              <button
-                className={env === 'production' ? 'on danger' : ''}
-                onClick={() => setEnv('production')}
-              >
-                Production
-              </button>
+          <div className="topbar-left">
+            <div className="env-toggle">
+              <span className="label">Environment</span>
+              <div className="segmented">
+                <button className={env === 'sandbox' ? 'on' : ''} onClick={() => setEnv('sandbox')}>
+                  Sandbox
+                </button>
+                <button
+                  className={env === 'production' ? 'on danger' : ''}
+                  onClick={() => setEnv('production')}
+                >
+                  Production
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="auth-box">
-            <span className={`dot ${token.hasToken ? 'green' : 'grey'}`} />
-            <span className="token-text">
-              {token.hasToken ? `Token ${token.tokenPreview || 'ready'}` : 'No token'}
-            </span>
-            <button className="btn" onClick={authenticate} disabled={busy}>
-              {busy ? 'Authorizing…' : 'Get / Refresh Token'}
+          <div className="topbar-right">
+            <button 
+              className={`btn credentials-btn ${showCredentials ? 'active' : ''}`}
+              onClick={() => setShowCredentials(!showCredentials)}
+              title="Manage PhonePe Credentials"
+            >
+              🔐 Credentials {user ? '(Saved)' : '(Session)'}
             </button>
+
+            <div className="auth-box">
+              <span className={`dot ${token.hasToken ? 'green' : 'grey'}`} />
+              <span className="token-text">
+                {token.hasToken ? `Token ${token.tokenPreview || 'ready'}` : 'No token'}
+              </span>
+              <button className="btn" onClick={authenticate} disabled={busy}>
+                {busy ? 'Authorizing…' : 'Get / Refresh Token'}
+              </button>
+            </div>
+
+            <div className="google-auth-topbar">
+              <GoogleAuth 
+                onAuthSuccess={(userData) => setUser(userData)}
+                onAuthError={(err) => setError(err)}
+              />
+            </div>
           </div>
         </header>
 
@@ -128,6 +161,22 @@ export default function App() {
         {env === 'production' && (
           <div className="banner warn">
             ⚠️ Production is selected — requests will hit live PhonePe and move real money.
+          </div>
+        )}
+
+        {showCredentials && (
+          <div className="credentials-panel">
+            <div className="panel-header">
+              <h3>🔐 PhonePe Credentials Manager</h3>
+              <button className="close-btn" onClick={() => setShowCredentials(false)}>✕</button>
+            </div>
+            <CredentialsManager isLoggedIn={!!user} />
+          </div>
+        )}
+
+        {!user && showCredentials && (
+          <div className="credentials-notice">
+            💡 Tip: Log in with Google to save your credentials persistently. Without logging in, credentials are cleared when you close this window.
           </div>
         )}
 
