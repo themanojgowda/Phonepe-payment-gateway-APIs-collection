@@ -2,6 +2,8 @@
 
 const express = require('express');
 const { recordCallback } = require('../db');
+const { getWebhookCredentials } = require('../config');
+const { verifyWebhookSignature, parseWebhookEvent } = require('../webhookVerify');
 
 const router = express.Router();
 
@@ -9,7 +11,7 @@ const router = express.Router();
 const events = [];
 const MAX_EVENTS = 100;
 
-function record(type, req) {
+function record(type, req, extra = {}) {
   events.unshift({
     id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
     type,
@@ -22,23 +24,58 @@ function record(type, req) {
     },
     query: req.query,
     body: req.body,
+    ...extra,
   });
   if (events.length > MAX_EVENTS) events.length = MAX_EVENTS;
 }
 
+// The webhook body doesn't identify which environment sent it, so we accept the
+// callback if the Authorization hash matches EITHER the production or sandbox
+// webhook credentials configured in .env.
+function verifyAgainstAnyEnv(authHeader) {
+  const prod = verifyWebhookSignature(authHeader, getWebhookCredentials('production'));
+  if (prod.verified) return { ...prod, env: 'production' };
+  const sandbox = verifyWebhookSignature(authHeader, getWebhookCredentials('sandbox'));
+  if (sandbox.verified) return { ...sandbox, env: 'sandbox' };
+  // Neither matched: report as unconfigured only if no credentials exist at all.
+  const anyConfigured = prod.configured || sandbox.configured;
+  return {
+    verified: false,
+    configured: anyConfigured,
+    reason: anyConfigured ? sandbox.reason || prod.reason : 'webhook credentials not configured',
+    env: null,
+  };
+}
+
 // PhonePe posts webhook callbacks here. Point your PhonePe dashboard / webhook
 // config at <PUBLIC_BASE_URL>/webhook (needs a public tunnel like ngrok for real callbacks).
+// For LIVE transactions the request is authenticated via the Authorization header
+// (SHA256 of the username:password you set for this webhook in the dashboard).
 router.post('/webhook', async (req, res) => {
-  record('webhook', req);
+  const verification = verifyAgainstAnyEnv(req.headers['authorization']);
+  const parsed = parseWebhookEvent(req.body);
+
+  record('webhook', req, { verified: verification.verified, reason: verification.reason, event: parsed.event, state: parsed.state });
   await recordCallback({
     type: 'webhook',
     method: req.method,
     path: req.originalUrl,
     query: req.query,
-    body: req.body,
+    body: { ...req.body, __verification: verification, __event: parsed },
     headers: req.headers,
   });
-  res.json({ ok: true });
+
+  // Reject unauthenticated callbacks once credentials are configured. If no
+  // credentials are set (e.g. local dev), accept but flag as unverified so the
+  // event still shows up in the UI.
+  if (verification.configured && !verification.verified) {
+    console.warn(`⚠️  Rejected unverified webhook: ${verification.reason} (event=${parsed.event || 'unknown'})`);
+    return res.status(401).json({ ok: false, error: 'invalid webhook signature' });
+  }
+
+  // Always ack quickly with 200 so PhonePe stops retrying. Do heavier processing
+  // (order fulfilment, status reconciliation) asynchronously off this response.
+  res.status(200).json({ ok: true });
 });
 
 // Redirect landing page shown to the customer after a hosted checkout / 3DS flow.

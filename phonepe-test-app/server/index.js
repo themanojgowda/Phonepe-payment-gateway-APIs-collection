@@ -26,7 +26,9 @@ const logsRoutes = require('./routes/logs');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
-const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`;
+// On Render the public HTTPS URL is injected as RENDER_EXTERNAL_URL; prefer an
+// explicit PUBLIC_BASE_URL override, then Render's URL, then localhost for dev.
+const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
 
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));

@@ -1,0 +1,45 @@
+# Render Blueprint — deploys the full PhonePe test app (Express API + built React UI)
+# as a single always-on web service with a permanent https://<name>.onrender.com URL.
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: phonepe-webhook-app
+    runtime: node
+    plan: free
+    rootDir: phonepe-test-app
+    # Build the React client, then install the server's dependencies.
+    buildCommand: npm --prefix client install && npm --prefix client run build && npm --prefix server install
+    startCommand: npm --prefix server start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: DEFAULT_ENV
+        value: production
+      # Webhook credentials that authenticate inbound PhonePe S2S callbacks.
+      # Set these in the Render dashboard (they are marked sync:false so they are
+      # NOT committed to git). Must match the username/password you configure for
+      # the webhook in the PhonePe merchant dashboard.
+      - key: PROD_WEBHOOK_USERNAME
+        sync: false
+      - key: PROD_WEBHOOK_PASSWORD
+        sync: false
+      - key: SANDBOX_WEBHOOK_USERNAME
+        sync: false
+      - key: SANDBOX_WEBHOOK_PASSWORD
+        sync: false
+      # PhonePe API credentials (only needed if you also drive live/UAT calls from
+      # this deployment). Safe to leave unset if you only receive webhooks.
+      - key: PROD_CLIENT_ID
+        sync: false
+      - key: PROD_CLIENT_VERSION
+        sync: false
+      - key: PROD_CLIENT_SECRET
+        sync: false
+      - key: SANDBOX_CLIENT_ID
+        sync: false
+      - key: SANDBOX_CLIENT_VERSION
+        sync: false
+      - key: SANDBOX_CLIENT_SECRET
+        sync: false

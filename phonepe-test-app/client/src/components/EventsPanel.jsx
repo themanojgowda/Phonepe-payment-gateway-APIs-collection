@@ -41,6 +41,12 @@ export default function EventsPanel() {
           <li key={e.id} className={`event ${e.type}`}>
             <button className="event-row" onClick={() => setOpen(open === e.id ? null : e.id)}>
               <span className={`tag ${e.type}`}>{e.type}</span>
+              {e.type === 'webhook' && e.verified !== undefined && (
+                <span className={`tag ${e.verified ? 'verified' : 'unverified'}`}>
+                  {e.verified ? '✓ verified' : '✕ unverified'}
+                </span>
+              )}
+              {e.event && <span className="event-event">{e.event}</span>}
               <span className="event-time">{new Date(e.receivedAt).toLocaleTimeString()}</span>
               <span className="event-path">{e.path}</span>
             </button>

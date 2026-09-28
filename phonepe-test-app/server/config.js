@@ -59,6 +59,22 @@ function getAggregatorSalt(env) {
   };
 }
 
+// Webhook credentials configured in the PhonePe dashboard (used to authenticate
+// inbound S2S callbacks). PhonePe hashes `username:password` with SHA256 and sends
+// it in the Authorization header of every webhook.
+function getWebhookCredentials(env) {
+  if (env === 'production') {
+    return {
+      username: process.env.PROD_WEBHOOK_USERNAME || '',
+      password: process.env.PROD_WEBHOOK_PASSWORD || '',
+    };
+  }
+  return {
+    username: process.env.SANDBOX_WEBHOOK_USERNAME || '',
+    password: process.env.SANDBOX_WEBHOOK_PASSWORD || '',
+  };
+}
+
 function getV1Credentials(env) {
   const isProduction = env === 'production';
   return {
@@ -80,4 +96,4 @@ function isAllowedHost(urlString) {
   }
 }
 
-module.exports = { getEnvConfig, getCredentials, getAggregatorSalt, getV1Credentials, isAllowedHost, ENVS };
+module.exports = { getEnvConfig, getCredentials, getAggregatorSalt, getWebhookCredentials, getV1Credentials, isAllowedHost, ENVS };
