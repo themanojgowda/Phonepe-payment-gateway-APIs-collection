@@ -1,0 +1,51 @@
+name: Flutter app
+
+on:
+  push:
+    paths: ['phonepe-flutter-app/**', '.github/workflows/flutter-app.yml']
+  pull_request:
+    paths: ['phonepe-flutter-app/**', '.github/workflows/flutter-app.yml']
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: '3.50.3'
+  # Optional repo variable / secret; when empty the debug build falls back to the local-backend default.
+  API_BASE_URL: ${{ vars.API_BASE_URL }}
+  MOBILE_API_KEY: ${{ secrets.MOBILE_API_KEY }}
+
+defaults:
+  run:
+    working-directory: phonepe-flutter-app
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Build debug APK (installable on Android devices/emulators)
+        run: flutter build apk --debug --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=MOBILE_API_KEY="$MOBILE_API_KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: phonepe-flutter-app/build/app/outputs/flutter-apk/app-debug.apk
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - run: flutter pub get
+      - name: Build iOS simulator app (no signing needed)
+        run: flutter build ios --simulator --debug --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=MOBILE_API_KEY="$MOBILE_API_KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-app
+          path: phonepe-flutter-app/build/ios/iphonesimulator/Runner.app

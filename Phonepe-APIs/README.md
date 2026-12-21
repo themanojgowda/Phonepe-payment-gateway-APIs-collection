@@ -12,6 +12,8 @@ Import files:
 - phonepe-payment-links.collection.json
 - phonepe-standard-checkout.collection.json
 - phonepe-custom-checkout.collection.json
+- phonepe-flutter-standard-checkout.collection.json
+- phonepe-flutter-custom-checkout.collection.json
 - phonepe-settlement.collection.json
 - phonepe-chargeback.collection.json
 - phonepe-health-check.collection.json
@@ -20,6 +22,7 @@ Import files:
 - phonepe-native-otp.collection.json
 - phonepe-paylinks-autopay.collection.json
 - phonepe-aggregators.collection.json
+- phonepe-v1-subscription.collection.json
 - phonepe-v1-standard-checkout.collection.json
 - phonepe-v1-custom-checkout.collection.json
 - PhonePe - SANDBOX v2.postman_environment.json
@@ -217,6 +220,24 @@ UPI and NetBanking fields have test defaults. The collection includes the suppli
 
 For UAT Card testing, `Pay - Card (PCI Only)` defaults to the Visa Credit fixture: card `4208585190116667`, expiry `06/2027`, CVV `508`. Set `v1_test_card_profile` to `DEBIT` to use the Visa Debit fixture: card `4242424242424242`, expiry `12/2027`, CVV `936`. The script encrypts the selected fixture before sending it. Explicit `v1_card_number`, `v1_card_cvv`, `v1_card_expiry_month`, and `v1_card_expiry_year` values in the selected environment override either fixture.
 
+## PG V1 Subscription Collection
+
+Collection: PhonePe PG V1 Subscription. This legacy recurring-payment flow uses Base64 request envelopes and X-VERIFY signatures (not V2 OAuth). Set `v1_merchant_id`, `v1_salt_key`, and `v1_salt_index` in collection variables; `tsp_env` defaults to `sandbox`. The API host is selected automatically: sandbox uses `https://api-preprod.phonepe.com/apis/pg-sandbox`, while production uses `https://mercury-t2.phonepe.com` as specified in the attached V1 Subscription UAT-to-Production guide.
+
+Run order:
+
+1. Subscription Setup -> Create User Subscription (captures `v1_subscription_id`)
+2. Authorization -> Submit Auth Request (captures `v1_auth_redirect_url`; open it on the customer's device)
+3. Authorization -> Auth Request Status
+4. Subscription -> User Subscription Status / Fetch All Subscriptions for User
+5. Recurring Debit -> Recurring INIT (captures `v1_notification_id`); wait for the successful callback and execute within `validAfter`-`validUpto`
+6. Recurring Debit -> Recurring Debit Execute, unless `v1_auto_debit` is `true`
+7. Recurring Debit -> Recurring Debit Execute Status
+8. Subscription -> Cancel Subscription when applicable
+9. Refund -> Initiate Refund / Refund Check Transaction Status
+
+For UPI Collect, set `v1_auth_instrument_type` to `UPI_COLLECT` and provide `v1_vpa` (Verify VPA is available before authorization); for UPI QR, set `v1_auth_instrument_type` to `UPI_QR`. Pause/unpause and revoke are customer actions in the PhonePe app and arrive as callbacks; they are not merchant-callable endpoints. Amounts are in paisa. Keep the V1 salt key on a secure backend and do not expose it in browser code.
+
 ## PG V2 Custom Checkout Collection
 
 Collection: PhonePe PG V2 Custom Checkout. API-only integration where you build your own payment UI and drive each instrument directly: create an order with a chosen paymentMode (UPI Intent, UPI Collect, UPI QR, Card, or NetBanking) and PhonePe returns the artifact for that mode (intentUrl, qrData, or a redirectUrl). Uses the `/payments/v2/...` base path for pay, order status and refunds. Only credentials (client_id, client_version, client_secret) and tsp_env need to be set; merchantOrderId is auto-generated on each pay run, orderId is captured from responses, and the access token is fetched automatically.
@@ -353,4 +374,17 @@ Key variables: `aggregator_base_url` (CONFIRM the exact aggregator host with you
 ## A note on inline comments in request bodies
 
 Several collections keep helpful `//` comments inside the raw JSON request bodies (e.g. `"amount": 10000, // enter your amount here`). Postman strips these `//` comments before sending, so the request still goes through and returns 200 OK - the "Fix request body JSON" hint in the editor is only a linter suggestion and can be ignored. The comments document what each field expects.
+
+## Flutter SDK Collections (Standard + Custom Checkout)
+
+Collections: PhonePe PG V2 Flutter SDK - Standard Checkout (`POST /checkout/v2/sdk/order`, `PAY_PAGE`) and PhonePe PG V2 Flutter SDK - Custom Checkout (`POST /payments/v2/sdk/order`; UPI Intent Android/iOS, UPI Collect, NetBanking). Set `client_id`, `client_version`, `client_secret`, `tsp_env` and `sdk_merchant_id` (your PhonePe merchantId).
+
+Run order:
+
+1. Authorization -> Get Access Token
+2. SDK Order -> Create SDK Order (stores `order_id`, `order_token` and the ready-to-use `sdk_request` string for `PhonePePaymentSdk.startTransaction`)
+3. Status -> Check Order Status
+4. Refund -> Initiate Refund / Check Refund Status
+
+The Flutter app that consumes these APIs through the merchant backend lives in `../phonepe-flutter-app`.
 

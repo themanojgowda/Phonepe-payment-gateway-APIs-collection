@@ -2,8 +2,8 @@
 
 const express = require('express');
 const { recordCallback } = require('../db');
-const { getWebhookCredentials } = require('../config');
-const { verifyWebhookSignature, parseWebhookEvent } = require('../webhookVerify');
+const { getWebhookCredentials, getV1Credentials } = require('../config');
+const { verifyWebhookSignature, verifyV1CallbackSignature, parseWebhookEvent } = require('../webhookVerify');
 
 const router = express.Router();
 
@@ -47,21 +47,45 @@ function verifyAgainstAnyEnv(authHeader) {
   };
 }
 
+function verifyV1AgainstAnyEnv(xVerifyHeader, base64Response) {
+  const prod = verifyV1CallbackSignature(xVerifyHeader, base64Response, getV1Credentials('production'));
+  if (prod.verified) return { ...prod, env: 'production' };
+  const sandbox = verifyV1CallbackSignature(xVerifyHeader, base64Response, getV1Credentials('sandbox'));
+  if (sandbox.verified) return { ...sandbox, env: 'sandbox' };
+  const anyConfigured = prod.configured || sandbox.configured;
+  return {
+    verified: false,
+    configured: anyConfigured,
+    reason: anyConfigured ? sandbox.reason || prod.reason : 'V1 salt key not configured',
+    env: null,
+  };
+}
+
 // PhonePe posts webhook callbacks here. Point your PhonePe dashboard / webhook
 // config at <PUBLIC_BASE_URL>/webhook (needs a public tunnel like ngrok for real callbacks).
 // For LIVE transactions the request is authenticated via the Authorization header
-// (SHA256 of the username:password you set for this webhook in the dashboard).
+// (SHA256 of the username:password you set for this webhook in the dashboard), or X-VERIFY for V1 callbacks.
 router.post('/webhook', async (req, res) => {
-  const verification = verifyAgainstAnyEnv(req.headers['authorization']);
+  const isV1Callback = typeof req.body?.response === 'string';
+  const verification = isV1Callback
+    ? verifyV1AgainstAnyEnv(req.headers['x-verify'], req.body.response)
+    : verifyAgainstAnyEnv(req.headers['authorization']);
   const parsed = parseWebhookEvent(req.body);
+  const recordedBody = parsed.decodedResponse
+    ? { ...req.body, decoded: parsed.decodedResponse }
+    : req.body;
 
-  record('webhook', req, { verified: verification.verified, reason: verification.reason, event: parsed.event, state: parsed.state });
+  record(
+    'webhook',
+    { ...req, body: recordedBody },
+    { verified: verification.verified, reason: verification.reason, event: parsed.event, state: parsed.state }
+  );
   await recordCallback({
     type: 'webhook',
     method: req.method,
     path: req.originalUrl,
     query: req.query,
-    body: { ...req.body, __verification: verification, __event: parsed },
+    body: { ...recordedBody, __verification: verification, __event: parsed },
     headers: req.headers,
   });
 

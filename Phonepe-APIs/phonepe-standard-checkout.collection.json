@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "b3f8d21a-6c4e-4d9a-9f1b-2a7c5e8d0f31",
     "name": "PhonePe PG V2 Standard Checkout",
-    "description": "PhonePe Payment Gateway - PG V2 Standard Checkout (Website / API) integration.\n\nIntroduction: Standard Checkout is the fastest way to accept payments. You create an order (Create Payment) and PhonePe returns a hosted PayPage redirectUrl where the customer completes payment using UPI, Cards, or NetBanking - PhonePe renders the entire checkout UI. You redirect the customer to that URL (or invoke it in an iframe), then confirm the outcome via Order Status and/or webhooks, and refund a completed payment with the Refund APIs.\n\nFolders:\n- Authorization -> Get Access Token\n- Payment -> Create Payment (PG_CHECKOUT)\n- Status -> Check Order Status\n- Refund -> Initiate Refund, Check Refund Status\n- Webhooks (Mock Server) -> checkout.order.completed / checkout.order.failed / pg.refund.completed / pg.refund.failed callbacks\n\nCredentials: set client_id, client_version, client_secret and tsp_env in the environment. merchantOrderId is auto-generated on every Create run by scripts, and orderId/redirectUrl are captured from responses; the access token is fetched/refreshed automatically.\n\nEnvironments:\n- Sandbox: https://api-preprod.phonepe.com/apis/pg-sandbox/<Endpoint>\n- Production: Authorization API https://api.phonepe.com/apis/identity-manager/<Endpoint> ; Other APIs https://api.phonepe.com/apis/pg/<Endpoint>\n\nAPI Endpoints:\n- Authorization       POST /v1/oauth/token\n- Create Payment      POST /checkout/v2/pay\n- Check Order Status  GET  /checkout/v2/order/{merchantOrderId}/status?details=true\n- Initiate Refund     POST /payments/v2/refund\n- Check Refund Status GET  /payments/v2/refund/{merchantRefundId}/status\n\nOrder states: PENDING -> COMPLETED or FAILED. Rely only on the root-level state for the payment outcome.\n\nNote: For Partner integrations, add an X-MERCHANT-ID header with the end merchant's MerchantID on every call.\n\nDocs:\n- Introduction: https://developer.phonepe.com/phonepe-payment-gateway/pg-v2-standard-checkout-integration/\n- Authorization: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/authorization/\n- Create Payment: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/create-payment/initiate-payment\n- Order Status: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/order-status\n- Refund: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/refund\n- Webhook: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/webhook\n- UAT Sandbox: https://developer.phonepe.com/payment-gateway/uat-testing-go-live/uat-sandbox",
+    "description": "PhonePe Payment Gateway - PG V2 Standard Checkout (Website / API) integration.\n\nIntroduction: Standard Checkout is the fastest way to accept payments. You create an order (Create Payment) and PhonePe returns a hosted PayPage redirectUrl where the customer completes payment using UPI, Cards, or NetBanking - PhonePe renders the entire checkout UI. You redirect the customer to that URL (or invoke it in an iframe), then confirm the outcome via Order Status and/or webhooks, and refund a completed payment with the Refund APIs.\n\nFolders:\n- Authorization -> Get Access Token\n- Payment -> Create Payment (PG_CHECKOUT), Create Payment - Corporate NetBanking\n- Status -> Check Order Status\n- Refund -> Initiate Refund, Check Refund Status\n- Webhooks (Mock Server) -> checkout.order.completed / checkout.order.failed / pg.refund.completed / pg.refund.failed callbacks\n\nCredentials: set client_id, client_version, client_secret and tsp_env in the environment. merchantOrderId is auto-generated on every Create run by scripts, and orderId/redirectUrl are captured from responses; the access token is fetched/refreshed automatically.\n\nEnvironments:\n- Sandbox: https://api-preprod.phonepe.com/apis/pg-sandbox/<Endpoint>\n- Production: Authorization API https://api.phonepe.com/apis/identity-manager/<Endpoint> ; Other APIs https://api.phonepe.com/apis/pg/<Endpoint>\n\nAPI Endpoints:\n- Authorization       POST /v1/oauth/token\n- Create Payment      POST /checkout/v2/pay\n- Check Order Status  GET  /checkout/v2/order/{merchantOrderId}/status?details=true\n- Initiate Refund     POST /payments/v2/refund\n- Check Refund Status GET  /payments/v2/refund/{merchantRefundId}/status\n\nOrder states: PENDING -> COMPLETED or FAILED. Rely only on the root-level state for the payment outcome.\n\nNote: For Partner integrations, add an X-MERCHANT-ID header with the end merchant's MerchantID on every call.\n\nDocs:\n- Introduction: https://developer.phonepe.com/phonepe-payment-gateway/pg-v2-standard-checkout-integration/\n- Authorization: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/authorization/\n- Create Payment: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/create-payment/initiate-payment\n- Order Status: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/order-status\n- Refund: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/refund\n- Webhook: https://developer.phonepe.com/payment-gateway/website-integration/standard-checkout/api-integration/api-reference/webhook\n- UAT Sandbox: https://developer.phonepe.com/payment-gateway/uat-testing-go-live/uat-sandbox",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -131,6 +131,61 @@
                   "const data = pm.response.json();",
                   "pm.environment.set('order_id', data.orderId || '');",
                   "pm.environment.set('checkout_redirect_url', data.redirectUrl || '');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Payment - Corporate NetBanking",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantOrderId\": \"{{merchant_order_id}}\", // auto-generated each run by pre-request script (ORDER_<timestamp>); max 63 chars, only _ and - allowed\n  \"amount\": {{checkout_amount}}, // enter your amount here in paisa (min 100; 10000 = Rs.100)\n  \"paymentFlow\": {\n    \"type\": \"PG_CHECKOUT\",\n    \"paymentModeConfig\": {\n      \"version\": \"V2\",\n      \"enabledPaymentModes\": [\n        {\n          \"type\": \"CORPORATE_NET_BANKING\",\n          \"banks\": [\n            \"{{corporate_nb_bank}}\" // enter the corporate bank code here (e.g. SBIN)\n          ]\n        }\n      ],\n      \"disabledPaymentModes\": []\n    }\n  },\n  \"expireAfter\": {{cnb_expire_after}}, // optional order expiry in seconds (300-2592000)\n  \"sessionExpireAfter\": {{session_expire_after}}, // optional checkout session expiry in seconds (300-3600)\n  \"metaInfo\": {\n    \"udf1\": \"dummy1\", // optional passthrough fields udf1-udf15 (returned in status/webhook); keep key names unchanged\n    \"udf2\": \"dummy2\",\n    \"udf3\": \"dummy3\",\n    \"udf4\": \"dummy4\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{api_base_url}}/checkout/v2/pay",
+              "host": ["{{api_base_url}}"],
+              "path": ["checkout", "v2", "pay"]
+            },
+            "description": "Initiate a PG Checkout session that shows a dedicated Corporate NetBanking option for business users (Web API - browser redirection). paymentFlow.paymentModeConfig (version V2) restricts the checkout to enabledPaymentModes type CORPORATE_NET_BANKING with the listed banks. amount is in paisa (min 100). expireAfter (300-2592000s) and sessionExpireAfter (300-3600s) are optional. metaInfo udf1-udf10 max 256 chars; udf11-udf15 alphanumeric with _-+@. max 50 chars - do not rename the udf keys. Response returns orderId, state PENDING, redirectUrl and expireAt.\n\nEndpoints:\n- Web API: POST /checkout/v2/pay (this request)\n- Mobile SDK: POST /checkout/v2/sdk/order (same request body)"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Auto-generate a unique merchant order id for each run",
+                  "pm.environment.set('merchant_order_id', 'ORDER_' + Date.now());",
+                  "// Auto-fill dynamic defaults only when the variable is empty (edit the body comments to override)",
+                  "if (!pm.environment.get('checkout_amount')) { pm.environment.set('checkout_amount', '10000'); }",
+                  "if (!pm.environment.get('corporate_nb_bank')) { pm.environment.set('corporate_nb_bank', 'SBIN'); }",
+                  "if (!pm.environment.get('cnb_expire_after')) { pm.environment.set('cnb_expire_after', '4200'); }",
+                  "if (!pm.environment.get('session_expire_after')) { pm.environment.set('session_expire_after', '3600'); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Create Corporate NetBanking Payment success', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});",
+                  "const data = pm.response.json();",
+                  "pm.test('Order is PENDING with redirectUrl', function () {",
+                  "  pm.expect(data.state).to.eql('PENDING');",
+                  "  pm.expect(data.redirectUrl).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.environment.set('order_id', data.orderId || '');",
+                  "pm.environment.set('checkout_redirect_url', data.redirectUrl || '');",
+                  "pm.environment.set('order_expire_at', String(data.expireAt || ''));"
                 ]
               }
             }

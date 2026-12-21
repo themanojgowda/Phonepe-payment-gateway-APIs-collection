@@ -56,8 +56,63 @@ function verifyWebhook(authHeader) {
   };
 }
 
+function verifyV1ForCreds(xVerifyHeader, base64Response, saltKey, saltIndex = '1') {
+  if (!saltKey) return { verified: false, configured: false, reason: 'not configured' };
+  if (!xVerifyHeader) return { verified: false, configured: true, reason: 'missing X-VERIFY header' };
+  const [receivedHash, receivedIndex] = String(xVerifyHeader).trim().split('###');
+  const expectedHash = sha256Hex(`${base64Response}${saltKey}`);
+  if (!timingSafeEqualHex(expectedHash, (receivedHash || '').toLowerCase())) {
+    return { verified: false, configured: true, reason: 'X-VERIFY hash mismatch' };
+  }
+  if (receivedIndex && String(receivedIndex) !== String(saltIndex)) {
+    return { verified: false, configured: true, reason: 'X-VERIFY salt index mismatch' };
+  }
+  return { verified: true, configured: true, reason: 'ok' };
+}
+
+function verifyV1Webhook(xVerifyHeader, base64Response) {
+  const prod = verifyV1ForCreds(xVerifyHeader, base64Response, process.env.PROD_V1_SALT_KEY, process.env.PROD_V1_SALT_INDEX || '1');
+  if (prod.verified) return { ...prod, env: 'production' };
+  const sandbox = verifyV1ForCreds(xVerifyHeader, base64Response, process.env.SANDBOX_V1_SALT_KEY, process.env.SANDBOX_V1_SALT_INDEX || '1');
+  if (sandbox.verified) return { ...sandbox, env: 'sandbox' };
+  const anyConfigured = prod.configured || sandbox.configured;
+  return {
+    verified: false,
+    configured: anyConfigured,
+    reason: anyConfigured ? sandbox.reason || prod.reason : 'V1 salt key not configured',
+    env: null,
+  };
+}
+
 function parseWebhookEvent(body) {
   const b = body && typeof body === 'object' ? body : {};
+  if (typeof b.response === 'string') {
+    try {
+      const decoded = JSON.parse(Buffer.from(b.response, 'base64').toString('utf8'));
+      const d = decoded?.data && typeof decoded.data === 'object' ? decoded.data : {};
+      return {
+        event: d.callbackType ? `v1.${String(d.callbackType).toLowerCase()}` : decoded?.code || 'v1.callback',
+        state:
+          d.transactionDetails?.state ||
+          d.notificationDetails?.state ||
+          d.subscriptionDetails?.state ||
+          d.state ||
+          d.paymentState ||
+          decoded?.code ||
+          null,
+        merchantOrderId: d.transactionId || d.authRequestId || null,
+        orderId:
+          d.subscriptionDetails?.subscriptionId ||
+          d.notificationDetails?.notificationId ||
+          d.providerReferenceId ||
+          null,
+        amount: d.transactionDetails?.amount ?? d.notificationDetails?.amount ?? d.amount ?? null,
+        decodedResponse: decoded,
+      };
+    } catch {
+      // fall through
+    }
+  }
   const payload = b.payload && typeof b.payload === 'object' ? b.payload : {};
   return {
     event: b.event || b.type || null,
@@ -97,9 +152,13 @@ module.exports = (req, res) => {
   }
 
   if (req.method === 'POST') {
-    const verification = verifyWebhook(req.headers['authorization']);
+    const isV1Callback = typeof req.body?.response === 'string';
+    const verification = isV1Callback
+      ? verifyV1Webhook(req.headers['x-verify'], req.body.response)
+      : verifyWebhook(req.headers['authorization']);
     const parsed = parseWebhookEvent(req.body);
-    record('webhook', req, { verified: verification.verified, reason: verification.reason, event: parsed.event, state: parsed.state });
+    const recordedBody = parsed.decodedResponse ? { ...req.body, decoded: parsed.decodedResponse } : req.body;
+    record('webhook', { ...req, body: recordedBody }, { verified: verification.verified, reason: verification.reason, event: parsed.event, state: parsed.state });
 
     if (verification.configured && !verification.verified) {
       res.status(401).json({ ok: false, error: 'invalid webhook signature' });

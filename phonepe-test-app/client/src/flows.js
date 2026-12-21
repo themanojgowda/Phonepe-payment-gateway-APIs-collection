@@ -146,6 +146,108 @@ export const flows = [
   },
 
   {
+    id: 'flutter-standard-checkout',
+    name: 'Flutter SDK · Standard Checkout',
+    blurb: 'Mobile SDK (PAY_PAGE). Create an SDK order, pass orderId + token to startTransaction, then check status.',
+    sdkPaymentMode: true,
+    requests: [
+      {
+        name: 'Create SDK Order',
+        method: 'POST',
+        path: '/checkout/v2/sdk/order',
+        fields: [
+          { key: 'merchant_order_id', label: 'merchantOrderId', gen: 'ORDER' },
+          { key: 'amount', label: 'amount (paise)', default: '10000' },
+          { key: 'expire_after', label: 'expireAfter (sec)', default: '1200' },
+          { key: 'sdk_payment_mode', label: 'startTransaction paymentMode', default: '{"type":"PAY_PAGE"}' },
+        ],
+        body: `{
+  "merchantOrderId": "{{merchant_order_id}}",
+  "amount": {{amount}},
+  "expireAfter": {{expire_after}},
+  "metaInfo": { "udf1": "flutter-standard" },
+  "paymentFlow": { "type": "PG_CHECKOUT" }
+}`,
+      },
+      {
+        name: 'Order Status',
+        method: 'GET',
+        path: '/checkout/v2/order/{{merchant_order_id}}/status',
+        query: { details: 'true' },
+        fields: [{ key: 'merchant_order_id', label: 'merchantOrderId' }],
+      },
+      {
+        name: 'Refund',
+        method: 'POST',
+        path: '/payments/v2/refund',
+        fields: [
+          { key: 'merchant_refund_id', label: 'merchantRefundId', gen: 'REFUND' },
+          { key: 'merchant_order_id', label: 'originalMerchantOrderId' },
+          { key: 'refund_amount', label: 'amount (paise)', default: '100' },
+        ],
+        body: `{
+  "merchantRefundId": "{{merchant_refund_id}}",
+  "originalMerchantOrderId": "{{merchant_order_id}}",
+  "amount": {{refund_amount}}
+}`,
+      },
+    ],
+  },
+
+  {
+    id: 'flutter-custom-checkout',
+    name: 'Flutter SDK · Custom Checkout',
+    blurb: 'Mobile SDK (paymentFlow.type = PG). Create an SDK order, then startTransaction with UPI Intent / Collect / NetBanking.',
+    sdkPaymentMode: true,
+    requests: [
+      {
+        name: 'Create SDK Order',
+        method: 'POST',
+        path: '/payments/v2/sdk/order',
+        fields: [
+          { key: 'merchant_order_id', label: 'merchantOrderId', gen: 'ORDER' },
+          { key: 'amount', label: 'amount (paise)', default: '10000' },
+          { key: 'expire_after', label: 'expireAfter (sec)', default: '1200' },
+          {
+            key: 'sdk_payment_mode',
+            label: 'startTransaction paymentMode',
+            default: '{"type":"UPI_INTENT","targetAppPackageName":"com.phonepe.app"}',
+          },
+        ],
+        body: `{
+  "merchantOrderId": "{{merchant_order_id}}",
+  "amount": {{amount}},
+  "expireAfter": {{expire_after}},
+  "metaInfo": { "udf1": "flutter-custom" },
+  "paymentFlow": { "type": "PG" }
+}`,
+      },
+      {
+        name: 'Order Status',
+        method: 'GET',
+        path: '/payments/v2/order/{{merchant_order_id}}/status',
+        query: { details: 'true' },
+        fields: [{ key: 'merchant_order_id', label: 'merchantOrderId' }],
+      },
+      {
+        name: 'Refund',
+        method: 'POST',
+        path: '/payments/v2/refund',
+        fields: [
+          { key: 'merchant_refund_id', label: 'merchantRefundId', gen: 'REFUND' },
+          { key: 'merchant_order_id', label: 'originalMerchantOrderId' },
+          { key: 'refund_amount', label: 'amount (paise)', default: '100' },
+        ],
+        body: `{
+  "merchantRefundId": "{{merchant_refund_id}}",
+  "originalMerchantOrderId": "{{merchant_order_id}}",
+  "amount": {{refund_amount}}
+}`,
+      },
+    ],
+  },
+
+  {
     id: 'v1-standard-checkout',
     name: 'V1 Standard Checkout',
     blurb: 'Legacy hosted PayPage. Signing happens securely on the local server using your V1 credentials.',
@@ -195,6 +297,268 @@ export const flows = [
         body: `{ "merchantTransactionId": "{{v1_merchant_transaction_id}}", "merchantUserId": "USER_001", "amount": {{amount}}, "redirectUrl": "{{redirect_url}}", "redirectMode": "REDIRECT", "callbackUrl": "{{callback_url}}", "paymentInstrument": { "type": "CARD", "authMode": "3DS", "saveCard": false, "cardDetails": { "cardNumber": "4208585190116667", "cvv": "508", "encryptionKeyId": 1, "cardHolderName": "UAT Test Card", "expiry": { "month": "06", "year": "2027" } } } }`,
       },
       { name: 'Transaction Status', method: 'GET', path: '/pg/v1/status/{{v1_merchant_transaction_id}}', v1: true, fields: [{ key: 'v1_merchant_transaction_id', label: 'merchantTransactionId' }] },
+    ],
+  },
+
+  {
+    id: 'v1-subscription',
+    name: 'V1 Subscription',
+    blurb: 'Legacy recurring Autopay (/v3/recurring/* + /v4/credit/backToSource) signed server-side with Base64 envelopes and X-VERIFY.',
+    requests: [
+      {
+        name: 'Create User Subscription',
+        method: 'POST',
+        path: '/v3/recurring/subscription/create',
+        v1: true,
+        fields: [
+          { key: 'v1_merchant_subscription_id', label: 'merchantSubscriptionId', gen: 'MSUB', alnum: true },
+          { key: 'v1_subscription_id', label: 'subscriptionId (PhonePe)', default: '' },
+          { key: 'v1_merchant_user_id', label: 'merchantUserId', default: 'USER_001' },
+          { key: 'v1_auth_workflow_type', label: 'authWorkflowType', default: 'TRANSACTION' },
+          { key: 'v1_amount_type', label: 'amountType', default: 'FIXED' },
+          { key: 'amount', label: 'amount (paise)', default: '39900' },
+          { key: 'frequency', label: 'frequency', default: 'MONTHLY' },
+          { key: 'recurring_count', label: 'recurringCount', default: '12' },
+          { key: 'mobile_number', label: 'mobileNumber', default: '9999999999' },
+          { key: 'phonepe_version_code', label: 'phonePeVersionCode (Android)', default: '400922' },
+        ],
+        body: `{
+  "merchantSubscriptionId": "{{v1_merchant_subscription_id}}",
+  "merchantUserId": "{{v1_merchant_user_id}}",
+  "authWorkflowType": "{{v1_auth_workflow_type}}",
+  "amountType": "{{v1_amount_type}}",
+  "amount": {{amount}},
+  "frequency": "{{frequency}}",
+  "recurringCount": {{recurring_count}},
+  "mobileNumber": "{{mobile_number}}",
+  "deviceContext": {
+    "phonePeVersionCode": "{{phonepe_version_code}}"
+  }
+}`,
+      },
+      {
+        name: 'Verify VPA',
+        method: 'GET',
+        path: '/v3/vpa/{merchantId}/{{customer_vpa}}/validate',
+        v1: true,
+        fields: [{ key: 'customer_vpa', label: 'vpa', default: 'test-vpa@ybl' }],
+      },
+      {
+        name: 'Submit Auth (UPI Intent)',
+        method: 'POST',
+        path: '/v3/recurring/auth/init',
+        v1: true,
+        opensRedirect: true,
+        headers: { 'X-CALLBACK-URL': '{{callback_url}}' },
+        fields: [
+          { key: 'v1_subscription_id', label: 'subscriptionId (PhonePe)' },
+          { key: 'v1_auth_request_id', label: 'authRequestId (alnum)', gen: 'AUTH', alnum: true },
+          { key: 'v1_merchant_user_id', label: 'merchantUserId' },
+          { key: 'v1_auth_workflow_type', label: 'authWorkflowType' },
+          { key: 'amount', label: 'amount (paise)' },
+          { key: 'target_app', label: 'targetApp', default: 'com.phonepe.app' },
+          { key: 'device_os', label: 'deviceOS (ANDROID | IOS)', default: 'ANDROID' },
+          { key: 'ios_callback_scheme', label: 'merchantCallBackScheme (iOS)', default: 'PhonePeIntent' },
+          { key: 'callback_url', label: 'callbackUrl (X-CALLBACK-URL)', default: '' },
+        ],
+        body: `{
+  "merchantUserId": "{{v1_merchant_user_id}}",
+  "subscriptionId": "{{v1_subscription_id}}",
+  "authRequestId": "{{v1_auth_request_id}}",
+  "authWorkflowType": "{{v1_auth_workflow_type}}",
+  "amount": {{amount}},
+  "paymentInstrument": {
+    "type": "UPI_INTENT",
+    "targetApp": "{{target_app}}"
+  },
+  "deviceContext": {
+    "deviceOS": "{{device_os}}",
+    "merchantCallBackScheme": "{{ios_callback_scheme}}"
+  }
+}`,
+      },
+      {
+        name: 'Submit Auth (UPI Collect)',
+        method: 'POST',
+        path: '/v3/recurring/auth/init',
+        v1: true,
+        headers: { 'X-CALLBACK-URL': '{{callback_url}}' },
+        fields: [
+          { key: 'v1_subscription_id', label: 'subscriptionId (PhonePe)' },
+          { key: 'v1_auth_request_id', label: 'authRequestId (alnum)' },
+          { key: 'v1_merchant_user_id', label: 'merchantUserId' },
+          { key: 'v1_auth_workflow_type', label: 'authWorkflowType' },
+          { key: 'amount', label: 'amount (paise)' },
+          { key: 'customer_vpa', label: 'vpa' },
+          { key: 'callback_url', label: 'callbackUrl (X-CALLBACK-URL)' },
+        ],
+        body: `{
+  "merchantUserId": "{{v1_merchant_user_id}}",
+  "subscriptionId": "{{v1_subscription_id}}",
+  "authRequestId": "{{v1_auth_request_id}}",
+  "authWorkflowType": "{{v1_auth_workflow_type}}",
+  "amount": {{amount}},
+  "paymentInstrument": {
+    "type": "UPI_COLLECT",
+    "vpa": "{{customer_vpa}}"
+  }
+}`,
+      },
+      {
+        name: 'Submit Auth (UPI QR)',
+        method: 'POST',
+        path: '/v3/recurring/auth/init',
+        v1: true,
+        opensRedirect: true,
+        headers: { 'X-CALLBACK-URL': '{{callback_url}}' },
+        fields: [
+          { key: 'v1_subscription_id', label: 'subscriptionId (PhonePe)' },
+          { key: 'v1_auth_request_id', label: 'authRequestId (alnum)' },
+          { key: 'v1_merchant_user_id', label: 'merchantUserId' },
+          { key: 'v1_auth_workflow_type', label: 'authWorkflowType' },
+          { key: 'amount', label: 'amount (paise)' },
+          { key: 'callback_url', label: 'callbackUrl (X-CALLBACK-URL)' },
+        ],
+        body: `{
+  "merchantUserId": "{{v1_merchant_user_id}}",
+  "subscriptionId": "{{v1_subscription_id}}",
+  "authRequestId": "{{v1_auth_request_id}}",
+  "authWorkflowType": "{{v1_auth_workflow_type}}",
+  "amount": {{amount}},
+  "paymentInstrument": {
+    "type": "UPI_QR"
+  }
+}`,
+      },
+      {
+        name: 'Auth Request Status',
+        method: 'GET',
+        path: '/v3/recurring/auth/status/{merchantId}/{{v1_auth_request_id}}',
+        v1: true,
+        fields: [{ key: 'v1_auth_request_id', label: 'authRequestId (alnum)' }],
+      },
+      {
+        name: 'Auth Status (Settlement)',
+        method: 'GET',
+        path: '/v3/recurring/auth/status/{merchantId}/{{v1_auth_request_id}}',
+        query: { settlementDetails: 'true' },
+        v1: true,
+        fields: [{ key: 'v1_auth_request_id', label: 'authRequestId (alnum)' }],
+      },
+      {
+        name: 'User Subscription Status',
+        method: 'GET',
+        path: '/v3/recurring/subscription/status/{merchantId}/{{v1_merchant_subscription_id}}',
+        v1: true,
+        fields: [{ key: 'v1_merchant_subscription_id', label: 'merchantSubscriptionId' }],
+      },
+      {
+        name: 'Fetch All Subscriptions',
+        method: 'GET',
+        path: '/v3/recurring/subscription/user/{merchantId}/{{v1_merchant_user_id}}/all',
+        v1: true,
+        fields: [{ key: 'v1_merchant_user_id', label: 'merchantUserId' }],
+      },
+      {
+        name: 'Recurring INIT',
+        method: 'POST',
+        path: '/v3/recurring/debit/init',
+        v1: true,
+        headers: { 'X-CALLBACK-URL': '{{callback_url}}' },
+        fields: [
+          { key: 'v1_subscription_id', label: 'subscriptionId (PhonePe)' },
+          { key: 'v1_merchant_transaction_id', label: 'debit transactionId', gen: 'TX', alnum: true },
+          { key: 'v1_notification_id', label: 'notificationId (from INIT)', default: '' },
+          { key: 'auto_debit', label: 'autoDebit (true | false)', default: 'false' },
+          { key: 'amount', label: 'amount (paise)' },
+          { key: 'v1_merchant_user_id', label: 'merchantUserId' },
+          { key: 'callback_url', label: 'callbackUrl (X-CALLBACK-URL)' },
+        ],
+        body: `{
+  "merchantUserId": "{{v1_merchant_user_id}}",
+  "subscriptionId": "{{v1_subscription_id}}",
+  "transactionId": "{{v1_merchant_transaction_id}}",
+  "autoDebit": {{auto_debit}},
+  "amount": {{amount}}
+}`,
+      },
+      {
+        name: 'Recurring Debit Execute',
+        method: 'POST',
+        path: '/v3/recurring/debit/execute',
+        v1: true,
+        fields: [
+          { key: 'v1_subscription_id', label: 'subscriptionId (PhonePe)' },
+          { key: 'v1_notification_id', label: 'notificationId (from INIT)' },
+          { key: 'v1_merchant_transaction_id', label: 'debit transactionId' },
+          { key: 'v1_merchant_user_id', label: 'merchantUserId' },
+        ],
+        body: `{
+  "merchantUserId": "{{v1_merchant_user_id}}",
+  "subscriptionId": "{{v1_subscription_id}}",
+  "notificationId": "{{v1_notification_id}}",
+  "transactionId": "{{v1_merchant_transaction_id}}"
+}`,
+      },
+      {
+        name: 'Recurring Debit Status',
+        method: 'GET',
+        path: '/v3/recurring/debit/status/{merchantId}/{{v1_merchant_transaction_id}}',
+        v1: true,
+        fields: [{ key: 'v1_merchant_transaction_id', label: 'debit transactionId' }],
+      },
+      {
+        name: 'Recurring Debit Status (Settlement)',
+        method: 'GET',
+        path: '/v3/recurring/debit/status/{merchantId}/{{v1_merchant_transaction_id}}',
+        query: { settlementDetails: 'true' },
+        v1: true,
+        fields: [{ key: 'v1_merchant_transaction_id', label: 'debit transactionId' }],
+      },
+      {
+        name: 'Cancel Subscription',
+        method: 'POST',
+        path: '/v3/recurring/subscription/cancel',
+        v1: true,
+        headers: { 'X-CALLBACK-URL': '{{callback_url}}' },
+        fields: [
+          { key: 'v1_subscription_id', label: 'subscriptionId (PhonePe)' },
+          { key: 'v1_merchant_user_id', label: 'merchantUserId' },
+          { key: 'callback_url', label: 'callbackUrl (X-CALLBACK-URL)' },
+        ],
+        body: `{
+  "merchantUserId": "{{v1_merchant_user_id}}",
+  "subscriptionId": "{{v1_subscription_id}}"
+}`,
+      },
+      {
+        name: 'Initiate Refund',
+        method: 'POST',
+        path: '/v4/credit/backToSource',
+        v1: true,
+        headers: { 'X-CALLBACK-URL': '{{callback_url}}', 'X-CALLBACK-MODE': 'POST' },
+        fields: [
+          { key: 'v1_refund_transaction_id', label: 'refund transactionId', gen: 'RF', alnum: true },
+          { key: 'v1_merchant_transaction_id', label: 'originalTransactionId' },
+          { key: 'refund_amount', label: 'refund amount (paise)', default: '100' },
+          { key: 'v1_merchant_order_id', label: 'refund merchantOrderId', gen: 'ORD', alnum: true },
+          { key: 'callback_url', label: 'callbackUrl (X-CALLBACK-URL)' },
+        ],
+        body: `{
+  "transactionId": "{{v1_refund_transaction_id}}",
+  "originalTransactionId": "{{v1_merchant_transaction_id}}",
+  "amount": {{refund_amount}},
+  "merchantOrderId": "{{v1_merchant_order_id}}",
+  "message": "Subscription debit refund"
+}`,
+      },
+      {
+        name: 'Refund Status',
+        method: 'GET',
+        path: '/v3/transaction/{merchantId}/{{v1_refund_transaction_id}}/status',
+        v1: true,
+        fields: [{ key: 'v1_refund_transaction_id', label: 'refund transactionId' }],
+      },
     ],
   },
 

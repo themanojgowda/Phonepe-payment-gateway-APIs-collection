@@ -49,11 +49,65 @@ function verifyWebhookSignature(authHeader, { username, password } = {}) {
   return { verified: true, configured: true, reason: 'ok' };
 }
 
-// Extracts the useful fields from a PhonePe PG v2 webhook body so the UI/logs can
-// show event type + order state without digging through the raw payload.
-// Body shape: { event: "checkout.order.completed", payload: { merchantOrderId, orderId, state, amount, ... } }
+function verifyV1CallbackSignature(xVerifyHeader, base64Response, { saltKey, saltIndex = '1' } = {}) {
+  if (!saltKey) {
+    return { verified: false, configured: false, reason: 'V1 salt key not configured' };
+  }
+  if (!xVerifyHeader) {
+    return { verified: false, configured: true, reason: 'missing X-VERIFY header' };
+  }
+  const [receivedHash, receivedIndex] = String(xVerifyHeader).trim().split('###');
+  const expectedHash = sha256Hex(`${base64Response}${saltKey}`);
+  if (!timingSafeEqualHex(expectedHash, (receivedHash || '').toLowerCase())) {
+    return { verified: false, configured: true, reason: 'X-VERIFY hash mismatch' };
+  }
+  if (receivedIndex && String(receivedIndex) !== String(saltIndex)) {
+    return { verified: false, configured: true, reason: 'X-VERIFY salt index mismatch' };
+  }
+  return { verified: true, configured: true, reason: 'ok' };
+}
+
+function decodeBase64Json(base64Str) {
+  if (!base64Str || typeof base64Str !== 'string') return null;
+  try {
+    const text = Buffer.from(base64Str, 'base64').toString('utf8');
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+// Extracts the useful fields from a PhonePe PG v2 or v1 webhook body so the UI/logs can
+// show event type + order/subscription state without digging through the raw payload.
+// V2 shape: { event: "checkout.order.completed", payload: { merchantOrderId, orderId, state, amount, ... } }
+// V1 shape: { response: "<base64 JSON>" }
 function parseWebhookEvent(body) {
   const b = body && typeof body === 'object' ? body : {};
+  if (typeof b.response === 'string') {
+    const decoded = decodeBase64Json(b.response);
+    if (decoded && typeof decoded === 'object') {
+      const d = decoded.data && typeof decoded.data === 'object' ? decoded.data : {};
+      return {
+        event: d.callbackType ? `v1.${String(d.callbackType).toLowerCase()}` : decoded.code || 'v1.callback',
+        state:
+          d.transactionDetails?.state ||
+          d.notificationDetails?.state ||
+          d.subscriptionDetails?.state ||
+          d.state ||
+          d.paymentState ||
+          decoded.code ||
+          null,
+        merchantOrderId: d.transactionId || d.authRequestId || null,
+        orderId:
+          d.subscriptionDetails?.subscriptionId ||
+          d.notificationDetails?.notificationId ||
+          d.providerReferenceId ||
+          null,
+        amount: d.transactionDetails?.amount ?? d.notificationDetails?.amount ?? d.amount ?? null,
+        decodedResponse: decoded,
+      };
+    }
+  }
   const payload = b.payload && typeof b.payload === 'object' ? b.payload : {};
   return {
     event: b.event || b.type || null,
@@ -64,4 +118,4 @@ function parseWebhookEvent(body) {
   };
 }
 
-module.exports = { verifyWebhookSignature, parseWebhookEvent, sha256Hex };
+module.exports = { verifyWebhookSignature, verifyV1CallbackSignature, parseWebhookEvent, sha256Hex };

@@ -43,3 +43,14 @@ services:
         sync: false
       - key: SANDBOX_CLIENT_SECRET
         sync: false
+      # Flutter / mobile SDK backend (Standard + Custom Checkout).
+      # MOBILE_API_KEY is mandatory in production: generate with `openssl rand -hex 32`
+      # and bake the same value into the app build (--dart-define=MOBILE_API_KEY=...).
+      - key: PROD_MERCHANT_ID
+        sync: false
+      - key: SANDBOX_MERCHANT_ID
+        sync: false
+      - key: MOBILE_API_KEY
+        sync: false
+      - key: MOBILE_MAX_AMOUNT_PAISE
+        sync: false

@@ -1,0 +1,828 @@
+{
+  "info": {
+    "_postman_id": "8e7d1a92-4c3b-4f58-b6a0-2d9e5c13f704",
+    "name": "PhonePe PG V2 Flutter SDK - Custom Checkout",
+    "description": "PhonePe Payment Gateway - Flutter SDK integration for Custom Checkout (your own payment UI; UPI Intent, UPI Collect, NetBanking).\n\nSDK order API: POST /payments/v2/sdk/order with paymentFlow.type = PG.\n\nFlow: (1) Authorization -> Get Access Token. (2) Create an SDK order from your BACKEND (the request below); PhonePe returns orderId and token. (3) In the Flutter app call PhonePePaymentSdk.init(environment, merchantId, flowId, enableLogging) once, then PhonePePaymentSdk.startTransaction(request, appSchema) where request is the JSON string built from orderId + merchantId + token + paymentMode (the Create request's test script stores it in the {{sdk_request}} environment variable and logs it to the Postman console). (4) Confirm the outcome from the webhook, or Check Order Status (poll every 15-30s while PENDING). (5) Refund completed payments with the Refund folder.\n\nEnvironment variables: client_id, client_version, client_secret, tsp_env (sandbox | production), sdk_merchant_id (your PhonePe merchantId used by the SDK). merchantOrderId is auto-generated per run; orderId, order_token and sdk_request are captured from responses. The Flutter SDK's `environment` parameter must match tsp_env (SANDBOX | PRODUCTION) and enableLogging must be false in production.\n\nOrder states: CREATED -> PENDING -> COMPLETED or FAILED. Rely only on the root-level state. SDK result values (SUCCESS / FAILURE / INTERRUPTED) are NOT authoritative - always confirm with the server.\n\nDocs:\n- Flutter SDK: https://developer.phonepe.com/payment-gateway-custom-checkout/mobile-app-integration/flutter-sdk/introduction\n- Create Order Token: https://developer.phonepe.com/payment-gateway-custom-checkout/mobile-app-integration/api-reference/create-sdk-order\n- Order Status: https://developer.phonepe.com/payment-gateway-custom-checkout/mobile-app-integration/api-reference/order-status",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Authorization",
+      "item": [
+        {
+          "name": "Get Access Token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "client_id",
+                  "value": "{{client_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_version",
+                  "value": "{{client_version}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{client_secret}}",
+                  "type": "text"
+                },
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{auth_url}}",
+              "host": [
+                "{{auth_url}}"
+              ]
+            },
+            "description": "Generate the O-Bearer access token required to authenticate all Custom Checkout API requests. Include the returned access_token in the Authorization header (O-Bearer <token>) for all subsequent calls, and refresh before expires_at. https://developer.phonepe.com/payment-gateway-custom-checkout/custom-api-integration/authorization"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Auth success', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});",
+                  "const data = pm.response.json();",
+                  "pm.environment.set('access_token', data.access_token || '');",
+                  "pm.environment.set('token_type', data.token_type || 'O-Bearer');",
+                  "pm.environment.set('token_expires_at', String(data.expires_at || 0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "SDK Order",
+      "item": [
+        {
+          "name": "Create SDK Order (Custom) - UPI Intent Android",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantOrderId\": \"{{merchant_order_id}}\", // auto-generated each run (ORDER_<timestamp>)\n  \"amount\": {{checkout_amount}}, // amount in paisa (min 100; 10000 = Rs.100)\n  \"expireAfter\": {{expire_after}}, // order expiry in seconds (min 300, max 3600)\n  \"metaInfo\": {\n    \"udf1\": \"udf1\"\n  },\n  \"paymentFlow\": {\n    \"type\": \"PG\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{api_base_url}}/payments/v2/sdk/order",
+              "host": [
+                "{{api_base_url}}"
+              ],
+              "path": [
+                "payments",
+                "v2",
+                "sdk",
+                "order"
+              ]
+            },
+            "description": "UPI Intent on Android: paymentMode carries targetAppPackageName. https://developer.phonepe.com/payment-gateway-custom-checkout/mobile-app-integration/api-reference/create-sdk-order"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('merchant_order_id', 'ORDER_' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SDK order created', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});",
+                  "const data = pm.response.json();",
+                  "pm.environment.set('order_id', data.orderId || '');",
+                  "pm.environment.set('order_token', data.token || '');",
+                  "// Exact string to pass as `request` to PhonePePaymentSdk.startTransaction()",
+                  "const sdkRequest = JSON.stringify({",
+                  "  orderId: data.orderId,",
+                  "  merchantId: pm.environment.get('sdk_merchant_id') || '<merchantId>',",
+                  "  token: data.token,",
+                  "  paymentMode: { type: \"UPI_INTENT\", targetAppPackageName: \"com.phonepe.app\" }",
+                  "});",
+                  "pm.environment.set('sdk_request', sdkRequest);",
+                  "console.log('startTransaction request:', sdkRequest);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create SDK Order (Custom) - UPI Intent iOS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantOrderId\": \"{{merchant_order_id}}\", // auto-generated each run (ORDER_<timestamp>)\n  \"amount\": {{checkout_amount}}, // amount in paisa (min 100; 10000 = Rs.100)\n  \"expireAfter\": {{expire_after}}, // order expiry in seconds (min 300, max 3600)\n  \"metaInfo\": {\n    \"udf1\": \"udf1\"\n  },\n  \"paymentFlow\": {\n    \"type\": \"PG\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{api_base_url}}/payments/v2/sdk/order",
+              "host": [
+                "{{api_base_url}}"
+              ],
+              "path": [
+                "payments",
+                "v2",
+                "sdk",
+                "order"
+              ]
+            },
+            "description": "UPI Intent on iOS: paymentMode carries targetApp (PHONEPE, GPAY or PAYTM). https://developer.phonepe.com/payment-gateway-custom-checkout/mobile-app-integration/api-reference/create-sdk-order"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('merchant_order_id', 'ORDER_' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SDK order created', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});",
+                  "const data = pm.response.json();",
+                  "pm.environment.set('order_id', data.orderId || '');",
+                  "pm.environment.set('order_token', data.token || '');",
+                  "// Exact string to pass as `request` to PhonePePaymentSdk.startTransaction()",
+                  "const sdkRequest = JSON.stringify({",
+                  "  orderId: data.orderId,",
+                  "  merchantId: pm.environment.get('sdk_merchant_id') || '<merchantId>',",
+                  "  token: data.token,",
+                  "  paymentMode: { type: \"UPI_INTENT\", targetApp: \"PHONEPE\" }",
+                  "});",
+                  "pm.environment.set('sdk_request', sdkRequest);",
+                  "console.log('startTransaction request:', sdkRequest);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create SDK Order (Custom) - UPI Collect",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantOrderId\": \"{{merchant_order_id}}\", // auto-generated each run (ORDER_<timestamp>)\n  \"amount\": {{checkout_amount}}, // amount in paisa (min 100; 10000 = Rs.100)\n  \"expireAfter\": {{expire_after}}, // order expiry in seconds (min 300, max 3600)\n  \"metaInfo\": {\n    \"udf1\": \"udf1\"\n  },\n  \"paymentFlow\": {\n    \"type\": \"PG\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{api_base_url}}/payments/v2/sdk/order",
+              "host": [
+                "{{api_base_url}}"
+              ],
+              "path": [
+                "payments",
+                "v2",
+                "sdk",
+                "order"
+              ]
+            },
+            "description": "UPI Collect: paymentMode carries the customer's vpa. https://developer.phonepe.com/payment-gateway-custom-checkout/mobile-app-integration/api-reference/create-sdk-order"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('merchant_order_id', 'ORDER_' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SDK order created', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});",
+                  "const data = pm.response.json();",
+                  "pm.environment.set('order_id', data.orderId || '');",
+                  "pm.environment.set('order_token', data.token || '');",
+                  "// Exact string to pass as `request` to PhonePePaymentSdk.startTransaction()",
+                  "const sdkRequest = JSON.stringify({",
+                  "  orderId: data.orderId,",
+                  "  merchantId: pm.environment.get('sdk_merchant_id') || '<merchantId>',",
+                  "  token: data.token,",
+                  "  paymentMode: { type: \"UPI_COLLECT\", vpa: pm.environment.get(\"customer_vpa\") }",
+                  "});",
+                  "pm.environment.set('sdk_request', sdkRequest);",
+                  "console.log('startTransaction request:', sdkRequest);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create SDK Order (Custom) - NetBanking",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantOrderId\": \"{{merchant_order_id}}\", // auto-generated each run (ORDER_<timestamp>)\n  \"amount\": {{checkout_amount}}, // amount in paisa (min 100; 10000 = Rs.100)\n  \"expireAfter\": {{expire_after}}, // order expiry in seconds (min 300, max 3600)\n  \"metaInfo\": {\n    \"udf1\": \"udf1\"\n  },\n  \"paymentFlow\": {\n    \"type\": \"PG\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{api_base_url}}/payments/v2/sdk/order",
+              "host": [
+                "{{api_base_url}}"
+              ],
+              "path": [
+                "payments",
+                "v2",
+                "sdk",
+                "order"
+              ]
+            },
+            "description": "NetBanking: paymentMode carries bankId (e.g. ICIC, HDFC). https://developer.phonepe.com/payment-gateway-custom-checkout/mobile-app-integration/api-reference/create-sdk-order"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('merchant_order_id', 'ORDER_' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SDK order created', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});",
+                  "const data = pm.response.json();",
+                  "pm.environment.set('order_id', data.orderId || '');",
+                  "pm.environment.set('order_token', data.token || '');",
+                  "// Exact string to pass as `request` to PhonePePaymentSdk.startTransaction()",
+                  "const sdkRequest = JSON.stringify({",
+                  "  orderId: data.orderId,",
+                  "  merchantId: pm.environment.get('sdk_merchant_id') || '<merchantId>',",
+                  "  token: data.token,",
+                  "  paymentMode: { type: \"NET_BANKING\", bankId: pm.environment.get(\"bank_id\") }",
+                  "});",
+                  "pm.environment.set('sdk_request', sdkRequest);",
+                  "console.log('startTransaction request:', sdkRequest);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Status",
+      "item": [
+        {
+          "name": "Check Order Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{api_base_url}}/payments/v2/order/{{merchant_order_id}}/status?details=true&errorContext=true",
+              "host": [
+                "{{api_base_url}}"
+              ],
+              "path": [
+                "payments",
+                "v2",
+                "order",
+                "{{merchant_order_id}}",
+                "status"
+              ],
+              "query": [
+                {
+                  "key": "details",
+                  "value": "true"
+                },
+                {
+                  "key": "errorContext",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Authoritative payment status. Call after the SDK returns (and only if no webhook arrived); poll every 15-30s while state is PENDING until COMPLETED or FAILED. https://developer.phonepe.com/payment-gateway-custom-checkout/mobile-app-integration/api-reference/order-status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status fetched', function () {",
+                  "  pm.expect(pm.response.code).to.eql(200);",
+                  "});",
+                  "const data = pm.response.json();",
+                  "pm.environment.set('order_id', data.orderId || pm.environment.get('order_id'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Refund",
+      "item": [
+        {
+          "name": "Initiate Refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantRefundId\": \"{{merchant_refund_id}}\", // auto-generated each run by pre-request script (REFUND_<timestamp>)\n  \"originalMerchantOrderId\": \"{{merchant_order_id}}\", // enter the original order id to refund here\n  \"amount\": {{refund_amount}} // enter refund amount here in paisa (min 100, must be <= captured amount)\n}"
+            },
+            "url": {
+              "raw": "{{api_base_url}}/payments/v2/refund",
+              "host": [
+                "{{api_base_url}}"
+              ],
+              "path": [
+                "payments",
+                "v2",
+                "refund"
+              ]
+            },
+            "description": "Initiate a refund against a completed order. merchantRefundId is a unique refund ID (auto-generated by the pre-request script). originalMerchantOrderId is the order to refund. amount is in paisa (min 100) and must be <= the amount originally captured. The response returns refundId and state PENDING. https://developer.phonepe.com/payment-gateway-custom-checkout/custom-api-integration/refund-api"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('merchant_refund_id', 'REFUND_' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Refund initiated', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "const data = pm.response.json();",
+                  "pm.environment.set('refund_id', data.refundId || '');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check Refund Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{api_base_url}}/payments/v2/refund/{{merchant_refund_id}}/status",
+              "host": [
+                "{{api_base_url}}"
+              ],
+              "path": [
+                "payments",
+                "v2",
+                "refund",
+                "{{merchant_refund_id}}",
+                "status"
+              ]
+            },
+            "description": "Fetch the status of a refund by merchantRefundId. state is PENDING, COMPLETED or FAILED; splitInstruments describes how the amount was returned. https://developer.phonepe.com/payment-gateway-custom-checkout/custom-api-integration/refund-api"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Refund status fetched', function () {",
+                  "  pm.expect(pm.response.code).to.eql(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Webhooks (Mock Server)",
+      "description": "Sample PhonePe S2S callbacks for Custom Checkout. Right-click this folder -> Mock Collection to create a Postman mock server, then set mock_base_url to the generated URL. PhonePe signs callbacks with Authorization: SHA256(username:password) (set webhook_auth_sha256 to mirror it). Supported events: pg.order.completed, pg.order.failed, pg.refund.completed, pg.refund.failed. Configure the webhook URL and events in the PhonePe Business Dashboard -> Developer Settings -> Webhooks. https://developer.phonepe.com/payment-gateway-custom-checkout/custom-api-integration/webhook",
+      "item": [
+        {
+          "name": "Order Completed (pg.order.completed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{webhook_auth_sha256}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event\": \"pg.order.completed\",\n  \"payload\": {\n    \"orderId\": \"OMO2403282020198641071317\",\n    \"merchantId\": \"{{merchantId_upper}}\",\n    \"merchantOrderId\": \"{{merchant_order_id}}\",\n    \"state\": \"COMPLETED\",\n    \"amount\": 10000,\n    \"expireAt\": 1724866793837,\n    \"paymentDetails\": [\n      {\n        \"paymentMode\": \"UPI_QR\",\n        \"transactionId\": \"OM12334\",\n        \"timestamp\": 1724866793837,\n        \"amount\": 10000,\n        \"state\": \"COMPLETED\"\n      }\n    ],\n    \"metaInfo\": {\n      \"udf1\": \"\",\n      \"udf2\": \"\"\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{mock_base_url}}/custom/webhook",
+              "host": [
+                "{{mock_base_url}}"
+              ],
+              "path": [
+                "custom",
+                "webhook"
+              ]
+            },
+            "description": "Sample pg.order.completed callback, sent when an order is successfully completed. Use the root-level payload.state to confirm the payment."
+          },
+          "response": [
+            {
+              "name": "Order Completed",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "{{webhook_auth_sha256}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event\": \"pg.order.completed\"\n}"
+                },
+                "url": {
+                  "raw": "{{mock_base_url}}/custom/webhook",
+                  "host": [
+                    "{{mock_base_url}}"
+                  ],
+                  "path": [
+                    "custom",
+                    "webhook"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"event\": \"pg.order.completed\",\n  \"payload\": {\n    \"orderId\": \"OMO2403282020198641071317\",\n    \"merchantId\": \"merchantId\",\n    \"merchantOrderId\": \"merchantOrderId\",\n    \"state\": \"COMPLETED\",\n    \"amount\": 10000,\n    \"expireAt\": 1724866793837,\n    \"paymentDetails\": [\n      {\n        \"paymentMode\": \"UPI_QR\",\n        \"transactionId\": \"OM12334\",\n        \"timestamp\": 1724866793837,\n        \"amount\": 10000,\n        \"state\": \"COMPLETED\"\n      }\n    ],\n    \"metaInfo\": {\n      \"udf1\": \"\",\n      \"udf2\": \"\"\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Order Failed (pg.order.failed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{webhook_auth_sha256}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event\": \"pg.order.failed\",\n  \"payload\": {\n    \"orderId\": \"OMO2403282020198641071311\",\n    \"merchantId\": \"{{merchantId_upper}}\",\n    \"merchantOrderId\": \"{{merchant_order_id}}\",\n    \"state\": \"FAILED\",\n    \"amount\": 10000,\n    \"expireAt\": 1724866793837,\n    \"paymentDetails\": [\n      {\n        \"paymentMode\": \"UPI_COLLECT\",\n        \"timestamp\": 1724866793837,\n        \"amount\": 10000,\n        \"transactionId\": \"OM12333\",\n        \"state\": \"FAILED\",\n        \"errorCode\": \"AUTHORIZATION_ERROR\",\n        \"detailedErrorCode\": \"ZM\"\n      }\n    ],\n    \"metaInfo\": {\n      \"udf1\": \"\",\n      \"udf2\": \"\"\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{mock_base_url}}/custom/webhook",
+              "host": [
+                "{{mock_base_url}}"
+              ],
+              "path": [
+                "custom",
+                "webhook"
+              ]
+            },
+            "description": "Sample pg.order.failed callback, sent when an order fails (or expires). paymentDetails carries errorCode/detailedErrorCode for the failed attempt."
+          },
+          "response": [
+            {
+              "name": "Order Failed",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "{{webhook_auth_sha256}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event\": \"pg.order.failed\"\n}"
+                },
+                "url": {
+                  "raw": "{{mock_base_url}}/custom/webhook",
+                  "host": [
+                    "{{mock_base_url}}"
+                  ],
+                  "path": [
+                    "custom",
+                    "webhook"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"event\": \"pg.order.failed\",\n  \"payload\": {\n    \"orderId\": \"OMO2403282020198641071311\",\n    \"merchantId\": \"merchantId\",\n    \"merchantOrderId\": \"merchantOrderId\",\n    \"state\": \"FAILED\",\n    \"amount\": 10000,\n    \"expireAt\": 1724866793837,\n    \"paymentDetails\": [\n      {\n        \"paymentMode\": \"UPI_COLLECT\",\n        \"timestamp\": 1724866793837,\n        \"amount\": 10000,\n        \"transactionId\": \"OM12333\",\n        \"state\": \"FAILED\",\n        \"errorCode\": \"AUTHORIZATION_ERROR\",\n        \"detailedErrorCode\": \"ZM\"\n      }\n    ],\n    \"metaInfo\": {\n      \"udf1\": \"\",\n      \"udf2\": \"\"\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Refund Completed (pg.refund.completed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{webhook_auth_sha256}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event\": \"pg.refund.completed\",\n  \"payload\": {\n    \"merchantId\": \"{{merchantId_upper}}\",\n    \"merchantRefundId\": \"{{merchant_refund_id}}\",\n    \"originalMerchantOrderId\": \"{{merchant_order_id}}\",\n    \"amount\": 100,\n    \"state\": \"COMPLETED\",\n    \"timestamp\": 1730869961754,\n    \"refundId\": \"OMR7878098045517540996\",\n    \"splitInstruments\": [\n      {\n        \"amount\": 100,\n        \"rail\": {\n          \"type\": \"UPI\",\n          \"utr\": \"586756785\",\n          \"upiTransactionId\": \"YBL5bc011fa9f8644763b52b96a29a9655\",\n          \"vpa\": \"12****78@ybl\"\n        },\n        \"instrument\": {\n          \"type\": \"ACCOUNT\",\n          \"maskedAccountNumber\": \"******1234\",\n          \"accountType\": \"SAVINGS\"\n        }\n      }\n    ]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{mock_base_url}}/custom/webhook",
+              "host": [
+                "{{mock_base_url}}"
+              ],
+              "path": [
+                "custom",
+                "webhook"
+              ]
+            },
+            "description": "Sample pg.refund.completed callback, sent when a refund is successfully processed."
+          },
+          "response": [
+            {
+              "name": "Refund Completed",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "{{webhook_auth_sha256}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event\": \"pg.refund.completed\"\n}"
+                },
+                "url": {
+                  "raw": "{{mock_base_url}}/custom/webhook",
+                  "host": [
+                    "{{mock_base_url}}"
+                  ],
+                  "path": [
+                    "custom",
+                    "webhook"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"event\": \"pg.refund.completed\",\n  \"payload\": {\n    \"merchantId\": \"merchantId\",\n    \"merchantRefundId\": \"merchantRefundId\",\n    \"originalMerchantOrderId\": \"Order123\",\n    \"amount\": 100,\n    \"state\": \"COMPLETED\",\n    \"timestamp\": 1730869961754,\n    \"refundId\": \"OMR7878098045517540996\",\n    \"splitInstruments\": [\n      {\n        \"amount\": 100,\n        \"rail\": {\n          \"type\": \"UPI\",\n          \"utr\": \"586756785\",\n          \"upiTransactionId\": \"YBL5bc011fa9f8644763b52b96a29a9655\",\n          \"vpa\": \"12****78@ybl\"\n        },\n        \"instrument\": {\n          \"type\": \"ACCOUNT\",\n          \"maskedAccountNumber\": \"******1234\",\n          \"accountType\": \"SAVINGS\"\n        }\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Refund Failed (pg.refund.failed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{webhook_auth_sha256}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event\": \"pg.refund.failed\",\n  \"payload\": {\n    \"originalMerchantOrderId\": \"{{merchant_order_id}}\",\n    \"refundId\": \"OMR7878098045517540996\",\n    \"amount\": 1234,\n    \"state\": \"FAILED\",\n    \"timestamp\": 1730869961754,\n    \"errorCode\": \"AUTHORIZATION_ERROR\",\n    \"detailedErrorCode\": \"ZM\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{mock_base_url}}/custom/webhook",
+              "host": [
+                "{{mock_base_url}}"
+              ],
+              "path": [
+                "custom",
+                "webhook"
+              ]
+            },
+            "description": "Sample pg.refund.failed callback, sent when refund processing fails. errorCode/detailedErrorCode describe the failure."
+          },
+          "response": [
+            {
+              "name": "Refund Failed",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "{{webhook_auth_sha256}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event\": \"pg.refund.failed\"\n}"
+                },
+                "url": {
+                  "raw": "{{mock_base_url}}/custom/webhook",
+                  "host": [
+                    "{{mock_base_url}}"
+                  ],
+                  "path": [
+                    "custom",
+                    "webhook"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"event\": \"pg.refund.failed\",\n  \"payload\": {\n    \"originalMerchantOrderId\": \"\",\n    \"refundId\": \"OMR7878098045517540996\",\n    \"amount\": 1234,\n    \"state\": \"FAILED\",\n    \"timestamp\": 1730869961754,\n    \"errorCode\": \"AUTHORIZATION_ERROR\",\n    \"detailedErrorCode\": \"ZM\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const env = pm.environment.get('tsp_env') || 'sandbox';",
+          "const isProd = env === 'production';",
+          "const authUrl = isProd",
+          "  ? 'https://api.phonepe.com/apis/identity-manager/v1/oauth/token'",
+          "  : 'https://api-preprod.phonepe.com/apis/pg-sandbox/v1/oauth/token';",
+          "const apiBase = isProd",
+          "  ? 'https://api.phonepe.com/apis/pg'",
+          "  : 'https://api-preprod.phonepe.com/apis/pg-sandbox';",
+          "pm.environment.set('auth_url', authUrl);",
+          "pm.environment.set('api_base_url', apiBase);",
+          "",
+          "// Auto-fill dynamic defaults only when the variable is empty",
+          "if (!pm.environment.get('checkout_amount')) { pm.environment.set('checkout_amount', '10000'); }",
+          "if (!pm.environment.get('expire_after')) { pm.environment.set('expire_after', '1200'); }",
+          "if (!pm.environment.get('sdk_merchant_id')) { pm.environment.set('sdk_merchant_id', ''); }",
+          "if (!pm.environment.get('customer_vpa')) { pm.environment.set('customer_vpa', 'success@ybl'); }",
+          "if (!pm.environment.get('bank_id')) { pm.environment.set('bank_id', 'ICIC'); }",
+          "if (!pm.environment.get('refund_amount')) { pm.environment.set('refund_amount', '100'); }",
+          "",
+          "const location = pm.execution.location || [];",
+          "const isAuthorizationRequest = location.includes('Authorization');",
+          "const isWebhook = location.includes('Webhooks (Mock Server)');",
+          "if (isAuthorizationRequest || isWebhook) {",
+          "  return;",
+          "}",
+          "",
+          "const token = pm.environment.get('access_token') || '';",
+          "if (!token) {",
+          "  throw new Error('Missing access_token. Run Authorization/Get Access Token first.');",
+          "}",
+          "pm.request.headers.upsert({ key: 'Authorization', value: `O-Bearer ${token}` });"
+        ]
+      }
+    }
+  ]
+}

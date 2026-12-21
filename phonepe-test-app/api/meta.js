@@ -23,6 +23,10 @@ module.exports = (req, res) => {
     publicBaseUrl,
     webhookUrl: `${publicBaseUrl}/api/webhook`,
     redirectUrl: `${publicBaseUrl}/api/callback/redirect`,
+    merchantIds: {
+      sandbox: process.env.SANDBOX_MERCHANT_ID || '',
+      production: process.env.PROD_MERCHANT_ID || '',
+    },
     hosts: {
       sandbox: getEnvConfig('sandbox'),
       production: getEnvConfig('production'),

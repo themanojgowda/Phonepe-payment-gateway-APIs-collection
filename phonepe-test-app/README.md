@@ -31,7 +31,7 @@ Fill in `.env`:
 - `SANDBOX_CLIENT_ID` / `SANDBOX_CLIENT_VERSION` / `SANDBOX_CLIENT_SECRET`
 - `PROD_CLIENT_ID` / `PROD_CLIENT_VERSION` / `PROD_CLIENT_SECRET`
 - (optional, aggregators) `SANDBOX_AGG_SALT_KEY` / `SANDBOX_AGG_SALT_INDEX` and prod equivalents
-- (V1 Checkout) `SANDBOX_V1_MERCHANT_ID` / `SANDBOX_V1_SALT_KEY` and production equivalents
+- (V1 Checkout & Subscription) `SANDBOX_V1_MERCHANT_ID` / `SANDBOX_V1_SALT_KEY` / `SANDBOX_V1_SALT_INDEX` and production equivalents (`PROD_V1_*`)
 - (V1 Card only) `SANDBOX_V1_CARD_PUBLIC_KEY_PATH` — absolute path to the supplied UAT RSA-4096 public key; set the matching production key path only when PhonePe provides it
 - `DEFAULT_ENV` (`sandbox` or `production`)
 - `PUBLIC_BASE_URL` — only needed for real webhooks/redirects (see below)
@@ -78,9 +78,32 @@ The app surfaces the resulting webhook URL (`/webhook`) and redirect URL
 
 - The generic proxy (`POST /api/proxy`) can reach any allow-listed PhonePe host, so
   the flow catalog can be extended just by editing `client/src/flows.js`.
-- Allowed hosts: `api-preprod.phonepe.com`, `api.phonepe.com`, `cards.phonepe.com`.
+- Allowed hosts: `api-preprod.phonepe.com`, `api.phonepe.com`, `mercury-t2.phonepe.com`, `cards.phonepe.com`.
 - Aggregator sub-merchant onboarding uses checksum (X-VERIFY) auth, configured
   separately from OAuth. Confirm the host/endpoint with your PhonePe POC.
-- **V1 Standard Checkout** and **V1 Custom Checkout** are separate sidebar pages.
-  They use server-side Base64 envelopes and X-VERIFY checksums rather than OAuth;
-  the V1 Card request encrypts its UAT test-card data on the server before sending.
+- **V1 Standard Checkout**, **V1 Custom Checkout**, and **V1 Subscription** are separate sidebar pages.
+  They use server-side Base64 envelopes and X-VERIFY checksums rather than OAuth
+  (V1 Checkout uses `api.phonepe.com/apis/hermes` in production; V1 Subscription uses
+  `mercury-t2.phonepe.com`); the V1 Card request encrypts its UAT test-card data on
+  the server before sending, and `/webhook` verifies and Base64-decodes V1 S2S callbacks.
+
+## Flutter / mobile SDK backend (Standard + Custom Checkout)
+
+The server exposes a small authenticated API for the Flutter app in
+[`../phonepe-flutter-app`](../phonepe-flutter-app) (logic in `lib/mobileOrders.js`, routes in
+`server/routes/mobile.js`, Vercel equivalents in `api/mobile/`):
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/mobile/config` | SDK `environment` (SANDBOX/PRODUCTION) + `merchantId` for `PhonePePaymentSdk.init` |
+| `POST /api/mobile/orders` | `{ checkoutType: standard\|custom, amount (paise), platform, paymentMode? }` → creates the SDK order and returns `orderId`, `token` and the exact `sdkRequest` string for `startTransaction` |
+| `GET /api/mobile/orders/:merchantOrderId/status?checkoutType=` | Authoritative order status (`state`, `terminal`) |
+
+- Every call needs `X-Mobile-Api-Key` (`MOBILE_API_KEY`, comma-separate to rotate). It is **mandatory** when
+  `DEFAULT_ENV=production`; without it the endpoints return 503.
+- The environment is chosen by the server (`DEFAULT_ENV`), never by the app. Set `SANDBOX_MERCHANT_ID` /
+  `PROD_MERCHANT_ID` to the merchant ID PhonePe issued for the SDK.
+- Optional guard rails: `MOBILE_MAX_AMOUNT_PAISE`, `MOBILE_RATE_LIMIT_PER_MIN` (Express server only).
+- The web UI has **Flutter SDK · Standard Checkout** and **Flutter SDK · Custom Checkout** flows that call the
+  PhonePe SDK order APIs and show the generated `startTransaction` request.
+

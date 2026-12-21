@@ -6,6 +6,7 @@ This workspace contains the PhonePe payment gateway API collection and a local t
 
 - Postman collections and environment files under [Phonepe-APIs](Phonepe-APIs)
 - A local React + Express test app under [phonepe-test-app](phonepe-test-app)
+- A Flutter app (Standard + Custom Checkout SDK) under [phonepe-flutter-app](phonepe-flutter-app) backed by `/api/mobile/*` endpoints
 - Request/callback auditing with SQLite history under [phonepe-test-app/logs-history](phonepe-test-app/logs-history)
 - Flow metadata, callback handling, token acquisition, proxy routing, and iframe PayPage testing
 
@@ -124,6 +125,7 @@ The Postman import files under [Phonepe-APIs](Phonepe-APIs) include flows such a
 
 - Standard checkout
 - Custom checkout
+- Flutter SDK (Standard + Custom checkout)
 - AutoPay
 - eMandate
 - Payment links

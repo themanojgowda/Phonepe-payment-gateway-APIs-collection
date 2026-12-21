@@ -1,0 +1,596 @@
+{
+  "info": {
+    "_postman_id": "62c98e45-7312-4c79-8fd5-6d3c15f730b1",
+    "name": "PhonePe PG V1 Subscription",
+    "description": "PhonePe PG V1 recurring subscriptions (legacy Autopay APIs). These endpoints use Base64 request envelopes and X-VERIFY checksums, not V2 OAuth.\n\nSet v1_merchant_id, v1_salt_key, and v1_salt_index in the collection variables. tsp_env defaults to sandbox. The production host is the URL specified by the attached PhonePe V1 Subscription UAT-to-Production guide.\n\nRun order:\n1. Subscription Setup -> Create User Subscription\n2. Authorization -> Submit Auth Request; open the returned redirectUrl / intent on the customer's device\n3. Authorization -> Auth Request Status until authorization completes\n4. Subscription -> User Subscription Status / Fetch All Subscriptions\n5. Recurring Debit -> Recurring INIT; wait for its callback, then execute only within validAfter-validUpto unless autoDebit is true\n6. Recurring Debit -> Execute Status to verify the result\n7. Subscription -> Cancel Subscription when needed\n8. Refund -> Initiate Refund for a completed debit, then check its status\n\nPause and unpause are controlled by the user in the PhonePe app; revoke is user initiated. These are delivered as callbacks and are not merchant API requests. Amounts are in paisa. Keep the salt key server-side and never expose it in browser code.\n\nDocs: https://developer.phonepe.com/v1/docs/introduction-recurringflow/",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "tsp_env", "value": "sandbox", "type": "string" },
+    { "key": "v1_api_base_url", "value": "", "type": "string" },
+    { "key": "v1_merchant_id", "value": "", "type": "string" },
+    { "key": "v1_salt_key", "value": "", "type": "string" },
+    { "key": "v1_salt_index", "value": "1", "type": "string" },
+    { "key": "v1_merchant_user_id", "value": "USER_001", "type": "string" },
+    { "key": "v1_merchant_subscription_id", "value": "", "type": "string" },
+    { "key": "v1_subscription_id", "value": "", "type": "string" },
+    { "key": "v1_auth_request_id", "value": "", "type": "string" },
+    { "key": "v1_auth_workflow_type", "value": "TRANSACTION", "type": "string" },
+    { "key": "v1_auth_instrument_type", "value": "UPI_INTENT", "type": "string" },
+    { "key": "v1_amount_type", "value": "FIXED", "type": "string" },
+    { "key": "v1_amount", "value": "39900", "type": "string" },
+    { "key": "v1_frequency", "value": "MONTHLY", "type": "string" },
+    { "key": "v1_recurring_count", "value": "12", "type": "string" },
+    { "key": "v1_mobile_number", "value": "9999999999", "type": "string" },
+    { "key": "v1_phonepe_version_code", "value": "400922", "type": "string" },
+    { "key": "v1_device_os", "value": "ANDROID", "type": "string" },
+    { "key": "v1_ios_callback_scheme", "value": "PhonePeIntent", "type": "string" },
+    { "key": "v1_target_app", "value": "com.phonepe.app", "type": "string" },
+    { "key": "v1_vpa", "value": "test-vpa@ybl", "type": "string" },
+    { "key": "v1_merchant_transaction_id", "value": "", "type": "string" },
+    { "key": "v1_notification_id", "value": "", "type": "string" },
+    { "key": "v1_auto_debit", "value": "false", "type": "string" },
+    { "key": "v1_refund_transaction_id", "value": "", "type": "string" },
+    { "key": "v1_refund_amount", "value": "100", "type": "string" },
+    { "key": "v1_merchant_order_id", "value": "ORDER_001", "type": "string" },
+    { "key": "v1_callback_url", "value": "https://webhook.site/replace-with-your-id", "type": "string" },
+    { "key": "v1_auth_redirect_url", "value": "", "type": "string" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const env = pm.collectionVariables.get('tsp_env') || 'sandbox';",
+          "const hosts = { sandbox: 'https://api-preprod.phonepe.com/apis/pg-sandbox', production: 'https://mercury-t2.phonepe.com' };",
+          "if (!hosts[env]) { throw new Error('tsp_env must be sandbox or production.'); }",
+          "pm.collectionVariables.set('v1_api_base_url', hosts[env]);"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Subscription Setup",
+      "item": [
+        {
+          "name": "Create User Subscription",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"request\": \"{{v1_encoded_request}}\"\n}" },
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/subscription/create",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "subscription", "create"]
+            },
+            "description": "Creates the subscription and captures the PhonePe subscriptionId. For Android, this includes deviceContext.phonePeVersionCode as required by the PhonePe Intent flow."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const get = (key, fallback = '') => pm.collectionVariables.get(key) || fallback;",
+                  "const merchantId = get('v1_merchant_id'); const saltKey = get('v1_salt_key');",
+                  "if (!merchantId || !saltKey) { throw new Error('Set v1_merchant_id and v1_salt_key in the collection variables.'); }",
+                  "const merchantSubscriptionId = 'MSUB' + Date.now();",
+                  "const payload = { merchantId, merchantSubscriptionId, merchantUserId: get('v1_merchant_user_id'), authWorkflowType: get('v1_auth_workflow_type', 'TRANSACTION'), amountType: get('v1_amount_type', 'FIXED'), amount: Number(get('v1_amount', '39900')), frequency: get('v1_frequency', 'MONTHLY'), recurringCount: Number(get('v1_recurring_count', '12')), mobileNumber: get('v1_mobile_number', '9999999999') };",
+                  "if (get('v1_device_os', 'ANDROID') === 'ANDROID') { payload.deviceContext = { phonePeVersionCode: Number(get('v1_phonepe_version_code', '400922')) }; }",
+                  "if (!Number.isFinite(payload.amount) || !Number.isFinite(payload.recurringCount)) { throw new Error('v1_amount and v1_recurring_count must be numeric.'); }",
+                  "const endpoint = '/v3/recurring/subscription/create';",
+                  "const encoded = CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+                  "pm.collectionVariables.set('v1_merchant_subscription_id', merchantSubscriptionId);",
+                  "pm.variables.set('v1_encoded_request', encoded);",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(encoded + endpoint + saltKey).toString() + '###' + get('v1_salt_index', '1'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Subscription created', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "const data = (pm.response.json().data || {});",
+                  "if (data.subscriptionId) { pm.collectionVariables.set('v1_subscription_id', data.subscriptionId); }"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Authorization",
+      "item": [
+        {
+          "name": "Submit Auth Request",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" },
+              { "key": "X-CALLBACK-URL", "value": "{{v1_callback_url}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"request\": \"{{v1_encoded_request}}\"\n}" },
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/auth/init",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "auth", "init"]
+            },
+            "description": "Starts the mandate authorization. UPI_INTENT uses v1_target_app; set v1_auth_instrument_type to UPI_COLLECT (with v1_vpa) or UPI_QR. For iOS, set v1_device_os to IOS and use an iOS targetApp value (PHONEPE, PAYTM, or GPAY)."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const get = (key, fallback = '') => pm.collectionVariables.get(key) || fallback;",
+                  "const merchantId = get('v1_merchant_id'); const saltKey = get('v1_salt_key');",
+                  "const subscriptionId = get('v1_subscription_id');",
+                  "if (!merchantId || !saltKey || !subscriptionId) { throw new Error('Create a subscription first and set the V1 merchant credentials.'); }",
+                  "const authRequestId = 'AUTH' + Date.now();",
+                  "const instrumentType = get('v1_auth_instrument_type', 'UPI_INTENT');",
+                  "const paymentInstrument = instrumentType === 'UPI_COLLECT' ? { type: 'UPI_COLLECT', vpa: get('v1_vpa', 'test-vpa@ybl') } : instrumentType === 'UPI_QR' ? { type: 'UPI_QR' } : { type: 'UPI_INTENT', targetApp: get('v1_target_app', 'com.phonepe.app') };",
+                  "const payload = { merchantId, merchantUserId: get('v1_merchant_user_id'), subscriptionId, authRequestId, paymentInstrument };",
+                  "if (get('v1_auth_workflow_type', 'TRANSACTION') === 'TRANSACTION') { payload.amount = Number(get('v1_amount', '39900')); }",
+                  "const os = get('v1_device_os', 'ANDROID');",
+                  "if (instrumentType === 'UPI_INTENT' && os === 'ANDROID') { payload.deviceContext = { deviceOS: os }; }",
+                  "if (instrumentType === 'UPI_INTENT' && os === 'IOS') { payload.deviceContext = { deviceOS: os, merchantCallBackScheme: get('v1_ios_callback_scheme', 'PhonePeIntent') }; }",
+                  "const endpoint = '/v3/recurring/auth/init';",
+                  "const encoded = CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+                  "pm.collectionVariables.set('v1_auth_request_id', authRequestId);",
+                  "pm.variables.set('v1_encoded_request', encoded);",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(encoded + endpoint + saltKey).toString() + '###' + get('v1_salt_index', '1'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Authorization request accepted', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "const data = (pm.response.json().data || {});",
+                  "pm.collectionVariables.set('v1_auth_redirect_url', data.redirectUrl || '');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Auth Request Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/auth/status/{{v1_merchant_id}}/{{v1_auth_request_id}}",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "auth", "status", "{{v1_merchant_id}}", "{{v1_auth_request_id}}"]
+            },
+            "description": "Checks whether the customer completed mandate authorization. The signature is calculated from the path without query parameters."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const merchantId = pm.collectionVariables.get('v1_merchant_id') || ''; const authRequestId = pm.collectionVariables.get('v1_auth_request_id') || ''; const saltKey = pm.collectionVariables.get('v1_salt_key') || '';",
+                  "if (!merchantId || !authRequestId || !saltKey) { throw new Error('Submit an auth request and set the V1 merchant credentials first.'); }",
+                  "const endpoint = '/v3/recurring/auth/status/' + merchantId + '/' + authRequestId;",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(endpoint + saltKey).toString() + '###' + (pm.collectionVariables.get('v1_salt_index') || '1'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Auth Request Status with Settlement Details",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/auth/status/{{v1_merchant_id}}/{{v1_auth_request_id}}?settlementDetails=true",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "auth", "status", "{{v1_merchant_id}}", "{{v1_auth_request_id}}"],
+              "query": [{ "key": "settlementDetails", "value": "true" }]
+            },
+            "description": "Same status lookup with settlementDetails=true. The X-VERIFY checksum is based on the path only."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const merchantId = pm.collectionVariables.get('v1_merchant_id') || ''; const authRequestId = pm.collectionVariables.get('v1_auth_request_id') || ''; const saltKey = pm.collectionVariables.get('v1_salt_key') || '';",
+                  "if (!merchantId || !authRequestId || !saltKey) { throw new Error('Submit an auth request and set the V1 merchant credentials first.'); }",
+                  "const endpoint = '/v3/recurring/auth/status/' + merchantId + '/' + authRequestId;",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(endpoint + saltKey).toString() + '###' + (pm.collectionVariables.get('v1_salt_index') || '1'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify VPA",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/vpa/{{v1_merchant_id}}/{{v1_vpa}}/validate",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "vpa", "{{v1_merchant_id}}", "{{v1_vpa}}", "validate"]
+            },
+            "description": "Validates the UPI VPA before using the UPI_COLLECT authorization flow."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const merchantId = pm.collectionVariables.get('v1_merchant_id') || ''; const vpa = pm.collectionVariables.get('v1_vpa') || ''; const saltKey = pm.collectionVariables.get('v1_salt_key') || '';",
+                  "if (!merchantId || !vpa || !saltKey) { throw new Error('Set v1_merchant_id, v1_vpa, and v1_salt_key.'); }",
+                  "const endpoint = '/v3/vpa/' + merchantId + '/' + vpa + '/validate';",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(endpoint + saltKey).toString() + '###' + (pm.collectionVariables.get('v1_salt_index') || '1'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Subscription",
+      "item": [
+        {
+          "name": "User Subscription Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/subscription/status/{{v1_merchant_id}}/{{v1_merchant_subscription_id}}",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "subscription", "status", "{{v1_merchant_id}}", "{{v1_merchant_subscription_id}}"]
+            },
+            "description": "Returns the current subscription state by merchantSubscriptionId (for example CREATED, ACTIVE, PAUSED, REVOKED, or CANCELLED)."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const merchantId = pm.collectionVariables.get('v1_merchant_id') || ''; const merchantSubscriptionId = pm.collectionVariables.get('v1_merchant_subscription_id') || ''; const saltKey = pm.collectionVariables.get('v1_salt_key') || '';",
+                  "if (!merchantId || !merchantSubscriptionId || !saltKey) { throw new Error('Create a subscription first and set the V1 merchant credentials.'); }",
+                  "const endpoint = '/v3/recurring/subscription/status/' + merchantId + '/' + merchantSubscriptionId;",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(endpoint + saltKey).toString() + '###' + (pm.collectionVariables.get('v1_salt_index') || '1'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const data = (pm.response.json().data || {});",
+                  "if (data.subscriptionId) { pm.collectionVariables.set('v1_subscription_id', data.subscriptionId); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Fetch All Subscriptions for User",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/subscription/user/{{v1_merchant_id}}/{{v1_merchant_user_id}}/all",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "subscription", "user", "{{v1_merchant_id}}", "{{v1_merchant_user_id}}", "all"]
+            },
+            "description": "Lists the subscriptions created for the specified merchant user."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const merchantId = pm.collectionVariables.get('v1_merchant_id') || ''; const userId = pm.collectionVariables.get('v1_merchant_user_id') || ''; const saltKey = pm.collectionVariables.get('v1_salt_key') || '';",
+                  "if (!merchantId || !userId || !saltKey) { throw new Error('Set v1_merchant_id, v1_merchant_user_id, and v1_salt_key.'); }",
+                  "const endpoint = '/v3/recurring/subscription/user/' + merchantId + '/' + userId + '/all';",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(endpoint + saltKey).toString() + '###' + (pm.collectionVariables.get('v1_salt_index') || '1'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel Subscription",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" },
+              { "key": "X-CALLBACK-URL", "value": "{{v1_callback_url}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"request\": \"{{v1_encoded_request}}\"\n}" },
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/subscription/cancel",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "subscription", "cancel"]
+            },
+            "description": "Requests cancellation and reports the result through the callback URL. The immediate response may be CANCEL_IN_PROGRESS."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const get = (key) => pm.collectionVariables.get(key) || ''; const merchantId = get('v1_merchant_id'); const saltKey = get('v1_salt_key'); const subscriptionId = get('v1_subscription_id');",
+                  "if (!merchantId || !saltKey || !subscriptionId) { throw new Error('Create a subscription first and set the V1 merchant credentials.'); }",
+                  "const endpoint = '/v3/recurring/subscription/cancel';",
+                  "const payload = { merchantId, merchantUserId: get('v1_merchant_user_id'), subscriptionId };",
+                  "const encoded = CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+                  "pm.variables.set('v1_encoded_request', encoded);",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(encoded + endpoint + saltKey).toString() + '###' + (get('v1_salt_index') || '1'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Recurring Debit",
+      "item": [
+        {
+          "name": "Recurring INIT",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" },
+              { "key": "X-CALLBACK-URL", "value": "{{v1_callback_url}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"request\": \"{{v1_encoded_request}}\"\n}" },
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/debit/init",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "debit", "init"]
+            },
+            "description": "Notifies the user of an upcoming debit. After a successful callback, execute only during the returned validAfter-validUpto window. Set v1_auto_debit=true only when the mandate supports automatic debit."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const get = (key, fallback = '') => pm.collectionVariables.get(key) || fallback; const merchantId = get('v1_merchant_id'); const saltKey = get('v1_salt_key'); const subscriptionId = get('v1_subscription_id');",
+                  "if (!merchantId || !saltKey || !subscriptionId) { throw new Error('Create a subscription first and set the V1 merchant credentials.'); }",
+                  "const transactionId = 'TX' + Date.now();",
+                  "const payload = { merchantId, merchantUserId: get('v1_merchant_user_id'), subscriptionId, transactionId, autoDebit: get('v1_auto_debit', 'false') === 'true', amount: Number(get('v1_amount', '39900')) };",
+                  "if (!Number.isFinite(payload.amount)) { throw new Error('v1_amount must be numeric.'); }",
+                  "const endpoint = '/v3/recurring/debit/init';",
+                  "const encoded = CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+                  "pm.collectionVariables.set('v1_merchant_transaction_id', transactionId);",
+                  "pm.variables.set('v1_encoded_request', encoded);",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(encoded + endpoint + saltKey).toString() + '###' + get('v1_salt_index', '1'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Recurring notification accepted', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "const data = (pm.response.json().data || {});",
+                  "if (data.notificationId) { pm.collectionVariables.set('v1_notification_id', data.notificationId); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Recurring Debit Execute",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"request\": \"{{v1_encoded_request}}\"\n}" },
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/debit/execute",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "debit", "execute"]
+            },
+            "description": "Executes the debit using the notificationId returned by Recurring INIT and its merchant transactionId. Do not execute if v1_auto_debit is true."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const get = (key) => pm.collectionVariables.get(key) || ''; const merchantId = get('v1_merchant_id'); const saltKey = get('v1_salt_key'); const subscriptionId = get('v1_subscription_id'); const notificationId = get('v1_notification_id'); const transactionId = get('v1_merchant_transaction_id');",
+                  "if (!merchantId || !saltKey || !subscriptionId || !notificationId || !transactionId) { throw new Error('Run Recurring INIT and capture its notificationId before executing.'); }",
+                  "if (get('v1_auto_debit') === 'true') { throw new Error('Recurring Debit Execute is not allowed when v1_auto_debit=true.'); }",
+                  "const endpoint = '/v3/recurring/debit/execute';",
+                  "const payload = { merchantId, merchantUserId: get('v1_merchant_user_id'), subscriptionId, notificationId, transactionId };",
+                  "const encoded = CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+                  "pm.variables.set('v1_encoded_request', encoded);",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(encoded + endpoint + saltKey).toString() + '###' + (get('v1_salt_index') || '1'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Recurring Debit Execute Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/debit/status/{{v1_merchant_id}}/{{v1_merchant_transaction_id}}",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "debit", "status", "{{v1_merchant_id}}", "{{v1_merchant_transaction_id}}"]
+            },
+            "description": "Fetches notification and debit status for the merchant transaction ID."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const merchantId = pm.collectionVariables.get('v1_merchant_id') || ''; const transactionId = pm.collectionVariables.get('v1_merchant_transaction_id') || ''; const saltKey = pm.collectionVariables.get('v1_salt_key') || '';",
+                  "if (!merchantId || !transactionId || !saltKey) { throw new Error('Run Recurring INIT and set the V1 merchant credentials first.'); }",
+                  "const endpoint = '/v3/recurring/debit/status/' + merchantId + '/' + transactionId;",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(endpoint + saltKey).toString() + '###' + (pm.collectionVariables.get('v1_salt_index') || '1'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Recurring Debit Execute Status with Settlement Details",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/recurring/debit/status/{{v1_merchant_id}}/{{v1_merchant_transaction_id}}?settlementDetails=true",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "recurring", "debit", "status", "{{v1_merchant_id}}", "{{v1_merchant_transaction_id}}"],
+              "query": [{ "key": "settlementDetails", "value": "true" }]
+            },
+            "description": "Status lookup with settlementDetails=true. The checksum uses the path without query parameters."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const merchantId = pm.collectionVariables.get('v1_merchant_id') || ''; const transactionId = pm.collectionVariables.get('v1_merchant_transaction_id') || ''; const saltKey = pm.collectionVariables.get('v1_salt_key') || '';",
+                  "if (!merchantId || !transactionId || !saltKey) { throw new Error('Run Recurring INIT and set the V1 merchant credentials first.'); }",
+                  "const endpoint = '/v3/recurring/debit/status/' + merchantId + '/' + transactionId;",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(endpoint + saltKey).toString() + '###' + (pm.collectionVariables.get('v1_salt_index') || '1'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Refund",
+      "item": [
+        {
+          "name": "Initiate Refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" },
+              { "key": "X-CALLBACK-URL", "value": "{{v1_callback_url}}" },
+              { "key": "X-CALLBACK-MODE", "value": "POST" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"request\": \"{{v1_encoded_request}}\"\n}" },
+            "url": {
+              "raw": "{{v1_api_base_url}}/v4/credit/backToSource",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v4", "credit", "backToSource"]
+            },
+            "description": "Initiates a refund for a completed recurring debit. The request uses originalTransactionId from the merchant debit transaction; provide either originalTransactionId or providerReferenceId, not both."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const get = (key, fallback = '') => pm.collectionVariables.get(key) || fallback; const merchantId = get('v1_merchant_id'); const saltKey = get('v1_salt_key'); const originalTransactionId = get('v1_merchant_transaction_id');",
+                  "if (!merchantId || !saltKey || !originalTransactionId) { throw new Error('Complete a recurring debit first and set the V1 merchant credentials.'); }",
+                  "const refundTransactionId = 'RF' + Date.now();",
+                  "const payload = { merchantId, transactionId: refundTransactionId, originalTransactionId, amount: Number(get('v1_refund_amount', '100')), merchantOrderId: get('v1_merchant_order_id', 'ORDER_001'), message: 'Subscription debit refund' };",
+                  "if (!Number.isFinite(payload.amount)) { throw new Error('v1_refund_amount must be numeric.'); }",
+                  "const endpoint = '/v4/credit/backToSource';",
+                  "const encoded = CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+                  "pm.collectionVariables.set('v1_refund_transaction_id', refundTransactionId);",
+                  "pm.variables.set('v1_encoded_request', encoded);",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(encoded + endpoint + saltKey).toString() + '###' + get('v1_salt_index', '1'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refund Check Transaction Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Verify", "value": "{{v1_x_verify}}" }
+            ],
+            "url": {
+              "raw": "{{v1_api_base_url}}/v3/transaction/{{v1_merchant_id}}/{{v1_refund_transaction_id}}/status",
+              "host": ["{{v1_api_base_url}}"],
+              "path": ["v3", "transaction", "{{v1_merchant_id}}", "{{v1_refund_transaction_id}}", "status"]
+            },
+            "description": "Checks the refund transaction status. Poll this endpoint when the refund response is pending."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const merchantId = pm.collectionVariables.get('v1_merchant_id') || ''; const transactionId = pm.collectionVariables.get('v1_refund_transaction_id') || ''; const saltKey = pm.collectionVariables.get('v1_salt_key') || '';",
+                  "if (!merchantId || !transactionId || !saltKey) { throw new Error('Initiate a refund and set the V1 merchant credentials first.'); }",
+                  "const endpoint = '/v3/transaction/' + merchantId + '/' + transactionId + '/status';",
+                  "pm.variables.set('v1_x_verify', CryptoJS.SHA256(endpoint + saltKey).toString() + '###' + (pm.collectionVariables.get('v1_salt_index') || '1'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
