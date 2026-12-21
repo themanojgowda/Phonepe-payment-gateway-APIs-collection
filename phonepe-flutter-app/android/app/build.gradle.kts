@@ -13,6 +13,20 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+val phonepeSdkVersion: String = run {
+    val vendoredPubspec = rootProject.file("../third_party/phonepe_payment_sdk/pubspec.yaml")
+    val appPubspec = rootProject.file("../pubspec.yaml")
+    val fromVendored = if (vendoredPubspec.exists()) {
+        Regex("""^version:\s*([^\s+#]+)""", RegexOption.MULTILINE)
+            .find(vendoredPubspec.readText())?.groupValues?.get(1)
+    } else null
+    val fromApp = if (fromVendored == null && appPubspec.exists()) {
+        Regex("""^\s*phonepe_payment_sdk:\s*[\^~>=<]*([^\s#]+)""", RegexOption.MULTILINE)
+            .find(appPubspec.readText())?.groupValues?.get(1)
+    } else null
+    fromVendored ?: fromApp ?: flutter.versionName
+}
+
 android {
     namespace = "com.example.phonepe_pg_app"
     compileSdk = flutter.compileSdkVersion
@@ -35,7 +49,8 @@ android {
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
         versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        versionName = phonepeSdkVersion
+        manifestPlaceholders["appLabel"] = "phonepe_flutter_$phonepeSdkVersion"
     }
 
     signingConfigs {

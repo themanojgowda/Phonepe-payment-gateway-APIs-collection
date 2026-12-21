@@ -2,6 +2,7 @@
 'use strict';
 
 const { getEnvConfig } = require('../lib/config');
+const { getDownloadsMeta } = require('../lib/appDownloads');
 
 module.exports = (req, res) => {
   // CORS headers
@@ -31,5 +32,6 @@ module.exports = (req, res) => {
       sandbox: getEnvConfig('sandbox'),
       production: getEnvConfig('production'),
     },
+    downloads: getDownloadsMeta(),
   });
 };

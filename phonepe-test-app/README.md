@@ -98,6 +98,8 @@ The server exposes a small authenticated API for the Flutter app in
 | `GET /api/mobile/config` | SDK `environment` (SANDBOX/PRODUCTION) + `merchantId` for `PhonePePaymentSdk.init` |
 | `POST /api/mobile/orders` | `{ checkoutType: standard\|custom, amount (paise), platform, paymentMode? }` → creates the SDK order and returns `orderId`, `token` and the exact `sdkRequest` string for `startTransaction` |
 | `GET /api/mobile/orders/:merchantOrderId/status?checkoutType=` | Authoritative order status (`state`, `terminal`) |
+| `GET /api/downloads` | Availability + metadata for `phonepe_flutter_<sdk_version>` (e.g. `phonepe_flutter_3.0.3`) `.apk` and `.ipa` builds |
+| `GET /api/downloads/apk` / `GET /api/downloads/ipa` | Streams local `phonepe-flutter-app` builds as `phonepe_flutter_<sdk_version>.apk` / `.ipa` (or redirects to `APK_DOWNLOAD_URL` / `IPA_DOWNLOAD_URL`) |
 
 - Every call needs `X-Mobile-Api-Key` (`MOBILE_API_KEY`, comma-separate to rotate). It is **mandatory** when
   `DEFAULT_ENV=production`; without it the endpoints return 503.

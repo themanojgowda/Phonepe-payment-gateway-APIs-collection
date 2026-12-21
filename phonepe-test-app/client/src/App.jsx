@@ -9,6 +9,11 @@ import WooCommerceGateway from './components/WooCommerceGateway.jsx';
 import GoogleAuth from './components/GoogleAuth.jsx';
 import CredentialsManager from './components/CredentialsManager.jsx';
 
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function App() {
   const [meta, setMeta] = useState(null);
   const [env, setEnv] = useState('sandbox');
@@ -54,6 +59,32 @@ export default function App() {
   }
 
   const activeFlow = flows.find((f) => f.id === activeId);
+  const downloads = meta?.downloads;
+  const appVersion = downloads?.version || '3.0.3';
+  const appName = downloads?.appName || `phonepe_flutter_${appVersion}`;
+  const apkDownload = downloads?.apk;
+  const ipaDownload = downloads?.ipa;
+
+  function handleDownloadClick(e, platform, info) {
+    if (meta && info && !info.available) {
+      e.preventDefault();
+      const upper = platform.toUpperCase();
+      setError(
+        `${info.fileName || `${appName}.${platform}`} is not available on this server yet. Build phonepe-flutter-app locally or configure ${upper}_DOWNLOAD_URL.`
+      );
+      return;
+    }
+    setError('');
+  }
+
+  function buildDownloadTitle(platformLabel, ext, info) {
+    const fileName = info?.fileName || `${appName}.${ext}`;
+    if (meta && info && !info.available) {
+      return `${fileName} (build not found on server)`;
+    }
+    const size = formatBytes(info?.sizeBytes);
+    return `Download ${platformLabel}: ${fileName}${size ? ` (${size})` : ''}`;
+  }
 
   return (
     <div className="layout">
@@ -198,6 +229,40 @@ export default function App() {
             <div className="flow-pane">
               <h1>{activeFlow.name}</h1>
               {activeFlow.blurb && <p className="blurb">{activeFlow.blurb}</p>}
+              {activeFlow.sdkPaymentMode && (
+                <div className="sdk-download-card" role="group" aria-label="Download Flutter SDK app">
+                  <div className="sdk-download-info">
+                    <span className="sdk-app-name">📱 {appName}</span>
+                    <span className="sdk-app-meta">
+                      Implemented <code>phonepe_payment_sdk: v{appVersion}</code>
+                    </span>
+                  </div>
+                  <div className="download-buttons">
+                    <a
+                      className={`btn download-btn apk ${meta && apkDownload && !apkDownload.available ? 'unavailable' : ''}`}
+                      href={apkDownload?.url || '/api/downloads/apk'}
+                      download={apkDownload?.source === 'remote' ? undefined : (apkDownload?.fileName || `${appName}.apk`)}
+                      target={apkDownload?.source === 'remote' ? '_blank' : undefined}
+                      rel={apkDownload?.source === 'remote' ? 'noreferrer' : undefined}
+                      onClick={(e) => handleDownloadClick(e, 'apk', apkDownload)}
+                      title={buildDownloadTitle('Android APK', 'apk', apkDownload)}
+                    >
+                      ⬇ Download APK
+                    </a>
+                    <a
+                      className={`btn download-btn ipa ${meta && ipaDownload && !ipaDownload.available ? 'unavailable' : ''}`}
+                      href={ipaDownload?.url || '/api/downloads/ipa'}
+                      download={ipaDownload?.source === 'remote' ? undefined : (ipaDownload?.fileName || `${appName}.ipa`)}
+                      target={ipaDownload?.source === 'remote' ? '_blank' : undefined}
+                      rel={ipaDownload?.source === 'remote' ? 'noreferrer' : undefined}
+                      onClick={(e) => handleDownloadClick(e, 'ipa', ipaDownload)}
+                      title={buildDownloadTitle('iOS IPA', 'ipa', ipaDownload)}
+                    >
+                      ⬇ Download IPA
+                    </a>
+                  </div>
+                </div>
+              )}
               {activeFlow.special === 'aggregators' ? (
                 <Aggregators env={env} />
               ) : (

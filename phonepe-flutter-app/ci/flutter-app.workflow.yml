@@ -30,11 +30,15 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - name: Build debug APK (installable on Android devices/emulators)
-        run: flutter build apk --debug --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=MOBILE_API_KEY="$MOBILE_API_KEY"
+        run: |
+          SDK_VERSION=$(grep '^version:' third_party/phonepe_payment_sdk/pubspec.yaml | sed -E 's/version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          [ -n "$SDK_VERSION" ] || SDK_VERSION=$(grep -E '^[[:space:]]*phonepe_payment_sdk:' pubspec.yaml | sed -E 's/.*phonepe_payment_sdk:[[:space:]^~>=<]*([^[:space:]#]+).*/\1/')
+          flutter build apk --debug --build-name="$SDK_VERSION" --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=MOBILE_API_KEY="$MOBILE_API_KEY"
+          cp build/app/outputs/flutter-apk/app-debug.apk "build/app/outputs/flutter-apk/phonepe_flutter_${SDK_VERSION}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: android-debug-apk
-          path: phonepe-flutter-app/build/app/outputs/flutter-apk/app-debug.apk
+          name: phonepe-flutter-apk
+          path: phonepe-flutter-app/build/app/outputs/flutter-apk/phonepe_flutter_*.apk
 
   ios:
     runs-on: macos-latest
@@ -43,9 +47,20 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
       - run: flutter pub get
-      - name: Build iOS simulator app (no signing needed)
-        run: flutter build ios --simulator --debug --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=MOBILE_API_KEY="$MOBILE_API_KEY"
+      - name: Build iOS simulator app and unsigned IPA
+        run: |
+          SDK_VERSION=$(grep '^version:' third_party/phonepe_payment_sdk/pubspec.yaml | sed -E 's/version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          [ -n "$SDK_VERSION" ] || SDK_VERSION=$(grep -E '^[[:space:]]*phonepe_payment_sdk:' pubspec.yaml | sed -E 's/.*phonepe_payment_sdk:[[:space:]^~>=<]*([^[:space:]#]+).*/\1/')
+          flutter build ios --simulator --debug --build-name="$SDK_VERSION" --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=MOBILE_API_KEY="$MOBILE_API_KEY"
+          flutter build ios --debug --no-codesign --build-name="$SDK_VERSION" --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=MOBILE_API_KEY="$MOBILE_API_KEY"
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/Runner.app
+          (cd build/ios/ipa && ditto -c -k --sequesterRsrc --keepParent Payload "phonepe_flutter_${SDK_VERSION}.ipa" && rm -rf Payload)
       - uses: actions/upload-artifact@v4
         with:
           name: ios-simulator-app
           path: phonepe-flutter-app/build/ios/iphonesimulator/Runner.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phonepe-flutter-ipa
+          path: phonepe-flutter-app/build/ios/ipa/phonepe_flutter_*.ipa

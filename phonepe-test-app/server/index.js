@@ -18,12 +18,14 @@ if (process.env.INSECURE_TLS === '1') {
 
 const { initialize } = require('./db');
 const { getEnvConfig } = require('./config');
+const { getDownloadsMeta } = require('../lib/appDownloads');
 const authRoutes = require('./routes/auth');
 const proxyRoutes = require('./routes/proxy');
 const aggregatorRoutes = require('./routes/aggregators');
 const callbackRoutes = require('./routes/callbacks');
 const logsRoutes = require('./routes/logs');
 const mobileRoutes = require('./routes/mobile');
+const downloadsRoutes = require('./routes/downloads');
 
 const app = express();
 // Behind Render's / a reverse proxy's load balancer, trust X-Forwarded-For so req.ip
@@ -53,12 +55,14 @@ app.get('/api/meta', (req, res) => {
       sandbox: getEnvConfig('sandbox'),
       production: getEnvConfig('production'),
     },
+    downloads: getDownloadsMeta(),
   });
 });
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 app.use('/api/auth', authRoutes);
+app.use('/api', downloadsRoutes);
 app.use('/api', mobileRoutes);
 app.use('/api', proxyRoutes);
 app.use('/api/aggregators', aggregatorRoutes);
