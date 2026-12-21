@@ -45,15 +45,27 @@ Tests: `flutter test` · Lint: `flutter analyze`.
 
 ## Test devices (Android emulator + iOS simulator)
 
-`tool/test-devices.sh [android|ios|both]` creates (if missing) an Android AVD (`phonepe_test_pixel`) and an iOS
-simulator (`PhonePe Test iPhone`), boots them and runs the app on each. It forwards `API_BASE_URL` / `MOBILE_API_KEY`
+`tool/test-devices.sh [android|ios|both]` boots an Android emulator (an AVD from Android Studio; choose with
+`ANDROID_AVD=<name>`) and creates/boots an iOS simulator (`PhonePe Test iPhone`), then runs the app on each. It forwards `API_BASE_URL` / `MOBILE_API_KEY`
 as `--dart-define`s, e.g. `API_BASE_URL=https://<backend> MOBILE_API_KEY=<key> tool/test-devices.sh both`.
-Requires Flutter, Android Studio cmdline-tools and Xcode on your machine.
+Requires Flutter, Android Studio and (for iOS) a full Xcode install.
 
 A ready-made GitHub Actions workflow is in `ci/flutter-app.workflow.yml` (copy it to `.github/workflows/flutter-app.yml`; pushing workflow files needs a token with the `workflow` scope). It analyzes, tests and builds an installable Android debug APK and an iOS
 simulator app on every push touching this folder (artifacts are attached to the run). Optionally set the repo variable
 `API_BASE_URL` and secret `MOBILE_API_KEY` so those builds point at your deployed backend. Sandbox UPI-intent flows
 need a real device with a UPI app; emulators are good for Standard Checkout PayPage and UPI collect/net banking.
+
+## Android build note (vendored plugin)
+
+Current Flutter requires AGP 9, which rejects `phonepe_payment_sdk` 3.0.3's stock Android build file. The plugin
+(MIT) is therefore vendored in `third_party/phonepe_payment_sdk` with two edits (`proguard-android-optimize.txt`,
+`compileSdk 36`) and wired in through `dependency_overrides` in `pubspec.yaml`. Drop the override once PhonePe
+publishes a fixed release.
+
+## Verified
+
+Standard Checkout was exercised end to end on an Android emulator against the PhonePe sandbox: order token from the
+backend -> PhonePe PayPage -> Net Banking (sandbox "temp bank", Success) -> status `COMPLETED` -> "Payment successful".
 
 ## Native configuration (already applied, per PhonePe docs)
 
@@ -84,8 +96,8 @@ need a real device with a UPI app; emulators are good for Standard Checkout PayP
    then refund it (`Flutter SDK · … · Refund` in the web test app or the Postman collections).
 
 > The scaffold targets the Flutter/Dart version it was generated with (`sdk: ^3.14.3`, `package:material_ui`).
-> Native Android/iOS builds were not run in the authoring environment (no Android SDK / CocoaPods), so do the
-> device smoke test above before releasing.
+> The Android build and sandbox payment were verified on an emulator; iOS was not built (no Xcode in the authoring
+> environment), so build and smoke-test iOS and a release build on real devices before releasing.
 
 ## Postman / web test app
 

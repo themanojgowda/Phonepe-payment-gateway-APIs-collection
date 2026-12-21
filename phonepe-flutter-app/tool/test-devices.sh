@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# Creates (if missing) an Android emulator and an iOS simulator, boots them and
-# runs the app on both so the PhonePe SDK payment flow can be tested.
+# Boots an Android emulator (an AVD from Android Studio) and creates/boots an iOS simulator
+# (needs Xcode), then runs the app on both so the PhonePe SDK payment flow can be tested.
 #
-# Prereqs: Flutter on PATH; Android Studio SDK (cmdline-tools) for Android; Xcode for iOS.
+# Prereqs: Flutter on PATH; Android Studio + an AVD for Android; Xcode for iOS.
 # Usage:   tool/test-devices.sh [android|ios|both]   (default: both)
 #   API_BASE_URL / MOBILE_API_KEY env vars are forwarded as --dart-define.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TARGET="${1:-both}"
-AVD_NAME="phonepe_test_pixel"
 SIM_NAME="PhonePe Test iPhone"
 DEFINES=()
 [ -n "${API_BASE_URL:-}" ] && DEFINES+=("--dart-define=API_BASE_URL=$API_BASE_URL")
@@ -17,17 +16,14 @@ DEFINES=()
 
 android() {
   local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
-  local avdmanager="$sdk/cmdline-tools/latest/bin/avdmanager" sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-  [ -x "$avdmanager" ] || { echo "Android cmdline-tools not found in $sdk (install via Android Studio SDK Manager)"; return 1; }
-  local arch; arch="$([ "$(uname -m)" = arm64 ] && echo arm64-v8a || echo x86_64)"
-  local image="system-images;android-35;google_apis_playstore;$arch"
-  if ! "$sdk/emulator/emulator" -list-avds | grep -qx "$AVD_NAME"; then
-    yes | "$sdkmanager" --install "$image" "emulator" "platform-tools" >/dev/null
-    echo no | "$avdmanager" create avd -n "$AVD_NAME" -k "$image" -d pixel_7
-  fi
-  echo "Booting Android emulator $AVD_NAME ..."
-  flutter emulators --launch "$AVD_NAME"
+  # Uses an AVD you created in Android Studio (Device Manager). Pick one with ANDROID_AVD=<name>.
+  # (AVDs made with the command-line avdmanager were observed to hang on first boot with the newest emulator.)
+  local avd="${ANDROID_AVD:-$("$sdk/emulator/emulator" -list-avds | head -1)}"
+  [ -n "$avd" ] || { echo "No Android AVD found. Create one in Android Studio > Device Manager."; return 1; }
+  echo "Booting Android emulator $avd ..."
+  flutter emulators --launch "$avd"
   "$sdk/platform-tools/adb" wait-for-device
+  until [ "$("$sdk/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 3; done
   flutter run -d emulator "${DEFINES[@]}"
 }
 

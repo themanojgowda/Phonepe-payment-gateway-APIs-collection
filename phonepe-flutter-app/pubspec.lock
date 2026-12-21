@@ -195,10 +195,9 @@ packages:
   phonepe_payment_sdk:
     dependency: "direct main"
     description:
-      name: phonepe_payment_sdk
-      sha256: "4afe188ded9a32a64840cabdaf19b3432c0688f5f15de264f5a9bf6fb8b33cc6"
-      url: "https://pub.dev"
-    source: hosted
+      path: "third_party/phonepe_payment_sdk"
+      relative: true
+    source: path
     version: "3.0.3"
   plugin_platform_interface:
     dependency: transitive

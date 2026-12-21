@@ -90,3 +90,10 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# AGP 9 (required by current Flutter) rejects the stock plugin's
+# getDefaultProguardFile('proguard-android.txt'); third_party/ carries the 3.0.3 plugin
+# (MIT) with two lines changed: proguard-android-optimize.txt and compileSdk 36.
+dependency_overrides:
+  phonepe_payment_sdk:
+    path: third_party/phonepe_payment_sdk
