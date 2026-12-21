@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 
 TARGET="${1:-both}"
 SIM_NAME="PhonePe Test iPhone"
+# If Xcode is not in /Applications, point at it: export DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer
 DEFINES=()
 [ -n "${API_BASE_URL:-}" ] && DEFINES+=("--dart-define=API_BASE_URL=$API_BASE_URL")
 [ -n "${MOBILE_API_KEY:-}" ] && DEFINES+=("--dart-define=MOBILE_API_KEY=$MOBILE_API_KEY")
@@ -31,7 +32,7 @@ ios() {
   xcrun simctl list devices | grep -q "$SIM_NAME" || {
     local rt
     rt="$(xcrun simctl list runtimes -j | python3 -c "import sys,json;r=[x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and 'iOS' in x['name']];print(r[-1]['identifier'])")"
-    xcrun simctl create "$SIM_NAME" "iPhone 16" "$rt"
+    xcrun simctl create "$SIM_NAME" "${IOS_DEVICE:-iPhone 17}" "$rt"
   }
   echo "Booting iOS simulator $SIM_NAME ..."
   xcrun simctl boot "$SIM_NAME" 2>/dev/null || true

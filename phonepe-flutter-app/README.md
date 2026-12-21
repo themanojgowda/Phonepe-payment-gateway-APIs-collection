@@ -67,6 +67,9 @@ publishes a fixed release.
 Standard Checkout was exercised end to end on an Android emulator against the PhonePe sandbox: order token from the
 backend -> PhonePe PayPage -> Net Banking (sandbox "temp bank", Success) -> status `COMPLETED` -> "Payment successful".
 
+iOS: `flutter build ios --simulator` succeeds (Xcode 26.5, CocoaPods 1.17) and the app launches on the
+`PhonePe Test iPhone` simulator (iOS 26.5) and reaches the backend; the PayPage flow itself was only driven on Android.
+
 ## Native configuration (already applied, per PhonePe docs)
 
 - Android: PhonePe maven repo in `android/build.gradle.kts`; `MainActivity` extends `FlutterFragmentActivity`; `INTERNET` permission.
